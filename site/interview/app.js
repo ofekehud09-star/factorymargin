@@ -97,7 +97,7 @@ if (typeof document !== "undefined") {
   let audioMeter, audioSegments = [];
   let activeUtterance, mouthPulse, activeSpeechStats, responseSpeech = new Map();
   const followUpsAdded = new Set();
-  let checkMic = null;
+  let checkMic = null, sampleUtterance = null, cameraAccessTimeout;
 
   function refreshVoices() {
     const current = voiceSelect.value;
@@ -137,40 +137,61 @@ if (typeof document !== "undefined") {
       return;
     }
     synth.cancel();
-    utterance.onstart = () => { deviceStatus.textContent = phrase("משמיע דוגמה…","Playing a sample…"); };
-    utterance.onend = () => { deviceStatus.textContent = phrase("ההשמעה הסתיימה.","Sample finished."); };
+    sampleUtterance = utterance;
+    utterance.onstart = () => {
+      if (sampleUtterance === utterance) deviceStatus.textContent = phrase("משמיע דוגמה…","Playing a sample…");
+    };
+    utterance.onend = () => {
+      if (sampleUtterance === utterance) deviceStatus.textContent = phrase("ההשמעה הסתיימה.","Sample finished.");
+    };
     utterance.onerror = event => {
-      if (!["canceled","interrupted"].includes(event.error)) deviceStatus.textContent = messages.unsupported;
+      if (sampleUtterance === utterance && !["canceled","interrupted"].includes(event.error)) deviceStatus.textContent = messages.unsupported;
     };
     deviceStatus.textContent = phrase("מכין את הקול…","Preparing the voice…");
     synth.speak(utterance);
   }
 
   async function testMicrophone() {
-    if (checkMic) return;
+    if (checkMic) {
+      checkMic.abort();
+      deviceStatus.textContent = phrase("בדיקת המיקרופון בוטלה.","Microphone check canceled.");
+      return;
+    }
     if (!navigator.mediaDevices?.getUserMedia || !window.AudioContext) {
       deviceStatus.textContent = phrase("בדיקת מיקרופון אינה זמינה כאן.","The microphone check is unavailable here.");
       return;
     }
     const controller = new AbortController();
     checkMic = controller;
+    sampleUtterance = null;
+    synth?.cancel();
     const button = get("check-mic");
-    button.disabled = true;
-    let stream, context, interval, timeout;
+    const originalLabel = button.textContent;
+    button.textContent = phrase("ביטול בדיקה","Cancel check");
+    get("sample-voice").disabled = true;
+    let stream, context, interval, timeout, permissionTimeout;
     const finish = () => {
       clearInterval(interval);
       clearTimeout(timeout);
+      clearTimeout(permissionTimeout);
       stream?.getTracks().forEach(track => track.stop());
       context?.close().catch(() => {});
       if (checkMic === controller) {
         checkMic = null;
-        button.disabled = false;
+        button.textContent = originalLabel;
+        get("sample-voice").disabled = false;
       }
     };
     controller.signal.addEventListener("abort",finish,{once:true});
     try {
       deviceStatus.textContent = phrase("ממתין לגישה למיקרופון…","Waiting for microphone access…");
+      permissionTimeout = setTimeout(() => {
+        controller.abort();
+        deviceStatus.textContent = phrase("לא התקבל אישור למיקרופון. אפשר לאשר בדפדפן ולנסות שוב.",
+          "Microphone permission was not received. Allow access in your browser and try again.");
+      },15000);
       stream = await navigator.mediaDevices.getUserMedia({audio:true,video:false});
+      clearTimeout(permissionTimeout);
       if (controller.signal.aborted) {
         stream.getTracks().forEach(track => track.stop());
         return;
@@ -247,6 +268,7 @@ if (typeof document !== "undefined") {
   }
 
   function stopCamera() {
+    clearTimeout(cameraAccessTimeout);
     cameraSession?.abort();
     cameraSession = null;
     camera.hidden = true;
@@ -262,6 +284,12 @@ if (typeof document !== "undefined") {
     get("enable-camera").hidden = true;
     get("disable-camera").hidden = false;
     cameraStatus.textContent = phrase("מפעיל מצלמה ומודל תנוחה…","Starting camera and posture model…");
+    cameraAccessTimeout = setTimeout(() => {
+      if (cameraSession !== controller) return;
+      stopCamera();
+      cameraStatus.textContent = phrase("לא התקבל וידאו מהמצלמה. בדקו הרשאות ונסו שוב.",
+        "No video was received. Check camera permission and try again.");
+    },15000);
     const failed = ({previewAvailable = false} = {}) => {
       if (cameraSession !== controller) return;
       if (!previewAvailable) stopCamera();
@@ -276,7 +304,11 @@ if (typeof document !== "undefined") {
         if (cameraSession !== controller || !frame || poseSamples.length >= 10000) return;
         poseSamples.push(frame);
         cameraStatus.textContent = phrase("ניתוח תנוחה פעיל","Posture analysis is active");
-      }, failed, controller.signal);
+      }, failed, controller.signal, {onPreview:() => {
+        clearTimeout(cameraAccessTimeout);
+        if (cameraSession === controller) cameraStatus.textContent =
+          phrase("המצלמה פועלת. מודל התנוחה נטען…","Camera is on. Loading the posture model…");
+      }});
       if (active && cameraSession === controller && !poseSamples.length) cameraStatus.textContent =
         phrase("מקמו את הראש והכתפיים בתוך הפריים.","Keep your head and both shoulders in frame.");
     } catch {
@@ -525,6 +557,7 @@ if (typeof document !== "undefined") {
 
   form.addEventListener("submit", event => {
     event.preventDefault();
+    sampleUtterance = null;
     checkMic?.abort();
     language = get("interview-language").value;
     const kind = get("application").value;

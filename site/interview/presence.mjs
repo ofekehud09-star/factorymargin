@@ -22,6 +22,7 @@ async function loadDetector() {
 export async function observeCamera(video, onFrame, onFailure, signal, {
   open = constraints => navigator.mediaDevices.getUserMedia(constraints),
   load = loadDetector,
+  onPreview = () => {},
 } = {}) {
   const stream = await open({video:{width:{ideal:640},height:{ideal:480}},audio:false});
   let detector, timer, lastTime = -1;
@@ -40,6 +41,8 @@ export async function observeCamera(video, onFrame, onFailure, signal, {
     if (signal.aborted) { close(); return; }
     video.srcObject = stream;
     await video.play();
+    if (signal.aborted) { close(); return; }
+    onPreview();
     try {
       detector = await load();
     } catch {
