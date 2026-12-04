@@ -20,3 +20,22 @@
 #mic-level[hidden],#interview-camera:empty{display:none}
 #review h3{margin-block:1.3rem .4rem}
 #review-actions li,#delivery-review li{margin-block:.5rem}
+
+#interview[data-automatic=true] .manual-control,
+#interview[data-automatic=true] #interview-camera .actions{display:none}
+#interview[data-automatic=true] #interview-camera .camera-box>p:not([role=status]){display:none}
+#interview[data-automatic=true] #archive-audio[aria-pressed=true]{background:#fff1ee;border-color:#a42f2f;color:#872222}
+.avatar .interviewer.portrait{width:100%;height:auto;max-height:none;aspect-ratio:1}
+.avatar .portrait-face,
+.avatar[data-state] .portrait-face{background-image:url("interviewers-office.jpg");background-size:300% 400%;background-position:var(--pose-x,0%) var(--pose-y,var(--actor-top));animation:none}
+.avatar{--actor-top:0%;--actor-bottom:33.3333%}
+.avatar[data-person=amir]{--actor-top:66.6667%;--actor-bottom:100%}
+.avatar[data-state=listening] .portrait-face,
+.avatar[data-state=thinking][data-reaction=curious] .portrait-face{--pose-x:50%;--pose-y:var(--actor-bottom)}
+.avatar[data-state=thinking][data-reaction=nod] .portrait-face,
+.avatar[data-state=idle][data-reaction=nod] .portrait-face{--pose-x:100%;--pose-y:var(--actor-bottom)}
+.avatar[data-state=speaking][data-mouth=open] .portrait-face{--pose-x:50%;--pose-y:var(--actor-top);background-position:var(--pose-x) var(--pose-y)}
+.avatar[data-state=speaking][data-mouth=round] .portrait-face{--pose-x:100%;--pose-y:var(--actor-top)}
+.avatar[data-state=speaking][data-mouth=teeth] .portrait-face{--pose-y:var(--actor-bottom)}
+.avatar[data-state=listening] .portrait-face{transition:filter .25s}
+@media(prefers-reduced-motion:reduce){.avatar[data-state=speaking][data-mouth] .portrait-face{background-position:0% var(--actor-top)}}

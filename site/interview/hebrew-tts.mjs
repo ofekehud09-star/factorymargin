@@ -148,5 +148,34 @@ export async function synthesizeHebrew(text, rate = 1) {
     sid:int64(ort,[config.speaker_id_map.noa],[1]),
   });
   const pcm = synthesis.output.data;
-  return {pcm:Float32Array.from(pcm),sampleRate:config.audio.sample_rate};
+  return {pcm:Float32Array.from(pcm),sampleRate:config.audio.sample_rate,ipa};
+}
+
+export function mouthTrack(pcm,sampleRate,ipa) {
+  const step = 0.035;
+  const samples = Math.round(sampleRate * step);
+  const levels = [];
+  for (let start = 0; start < pcm.length; start += samples) {
+    let squares = 0;
+    for (let i = start; i < Math.min(pcm.length,start + samples); i++) squares += pcm[i] ** 2;
+    levels.push(Math.sqrt(squares / samples));
+  }
+  const gate = Math.max(0.008,Math.max(...levels) * 0.09);
+  const phones = Array.from(ipa).filter(char => /[\p{L}]/u.test(char)).map(char => {
+    if (/[pmb]/u.test(char)) return ["closed",0.65];
+    if (/[uow]/u.test(char)) return ["round",1.45];
+    if (/[fv]/u.test(char)) return ["teeth",0.85];
+    return ["open",/[aei]/u.test(char) ? 1.45 : 0.85];
+  });
+  const active = levels.filter(level => level > gate).length;
+  const weight = phones.reduce((sum,phone) => sum + phone[1],0);
+  let elapsed = 0, pointer = 0, boundary = phones[0]?.[1] || 0;
+  const frames = levels.map(level => {
+    if (level <= gate) return "closed";
+    elapsed++;
+    const target = elapsed / Math.max(1,active) * weight;
+    while (boundary < target && pointer + 1 < phones.length) boundary += phones[++pointer][1];
+    return phones[pointer]?.[0] || "open";
+  });
+  return time => frames[Math.floor(time / step)] || "closed";
 }

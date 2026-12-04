@@ -1,7 +1,7 @@
 let loading;
 const sampleRate = 16000;
 
-async function getTranscriber() {
+export async function getTranscriber() {
   if (!loading) {
     loading = (async () => {
       const {pipeline,env} = await import("https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2");
