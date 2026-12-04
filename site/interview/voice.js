@@ -49,6 +49,21 @@ function countQuietGaps(levels, threshold = 0.015, minimumSamples = 10) {
   return gaps;
 }
 
-const voiceTools = {secondsRemaining,speechLocale,rankVoices,formatForSpeech,appendSpeech,signalLevel,countQuietGaps};
+function summarizeSignal(levels) {
+  if (levels.length < 30) return null;
+  const sorted = levels.slice().sort((a,b) => a - b);
+  const percentile = fraction => sorted[Math.floor((sorted.length - 1) * fraction)];
+  const typicalHigh = percentile(0.9);
+  if (typicalHigh < 0.006) return null;
+  const threshold = Math.min(typicalHigh * 0.55, Math.max(0.003,percentile(0.2) * 2.5));
+  return {
+    seconds:levels.length / 10,
+    signalSeconds:levels.filter(level => level >= threshold).length / 10,
+    gaps:countQuietGaps(levels,threshold),
+    peak:sorted.at(-1),
+  };
+}
+
+const voiceTools = {secondsRemaining,speechLocale,rankVoices,formatForSpeech,appendSpeech,signalLevel,countQuietGaps,summarizeSignal};
 if (typeof module !== "undefined") module.exports = voiceTools;
 if (typeof window !== "undefined") window.interviewVoice = voiceTools;

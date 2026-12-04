@@ -12,11 +12,12 @@ async function getTranscriber() {
   return loading;
 }
 
-export async function transcribeLocally(blob, language, progress = () => {}) {
+export async function transcribeLocally(blob, language, progress = () => {}, onDuration = () => {}) {
   const context = new AudioContext();
   try {
     progress("Decoding audio");
     const decoded = await context.decodeAudioData(await blob.arrayBuffer());
+    onDuration(decoded.duration);
     const frames = Math.max(1,Math.ceil(decoded.duration * sampleRate));
     const offline = new OfflineAudioContext(1,frames,sampleRate);
     const source = offline.createBufferSource();

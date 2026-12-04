@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { frameObservation, observeCamera } from "../site/interview/presence.mjs";
+import { frameObservation, observeCamera, summarizeFrames } from "../site/interview/presence.mjs";
 
 function pose(x, tilt) {
   const landmarks = [];
@@ -9,6 +9,13 @@ function pose(x, tilt) {
   landmarks[12] = {x:x + 0.12,y:0.5 + tilt,visibility:0.9};
   return landmarks;
 }
+test("framing reports detection coverage separately from usable-frame alignment", () => {
+  const good = frameObservation(pose(0.5, 0), 1.33);
+  const offCenter = frameObservation(pose(0.21, 0), 1.33);
+  assert.deepEqual(summarizeFrames([good,good,good,good,offCenter,null,null,null]),
+    {count:5,visible:63,centered:80,level:100});
+  assert.deepEqual(summarizeFrames([null,good]),{count:1,visible:50});
+});
 test("framing and image-plane shoulder angle are independent observations", () => {
   assert.deepEqual(frameObservation(pose(0.5,0),1.33),{centered:true,level:true});
   assert.deepEqual(frameObservation(pose(0.22,0.12),1.33),{centered:false,level:false});

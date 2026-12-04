@@ -93,7 +93,8 @@ if (typeof document !== "undefined") {
   const voiceSelect = get("interviewer-voice");
   const synth = window.speechSynthesis;
   let language, index, questions, answers, candidates, context, sessionId = 0, deadline, timer, recognition, recognitionStarted;
-  let preview = false, cameraSession, spokenWords = 0, listeningSeconds = 0, poseSamples = [];
+  let preview = false, cameraSession, inInterview = false, spokenWords = 0, listeningSeconds = 0, poseSamples = [];
+  let summarizeFrames, cameraFrames = new Map();
   let audioMeter, audioSegments = [];
   let activeUtterance, mouthPulse, activeSpeechStats, responseSpeech = new Map();
   let followUpPrompts = new Set();
@@ -102,6 +103,43 @@ if (typeof document !== "undefined") {
   let advancing = false;
   let checkMic = null, sampleUtterance = null, cameraAccessTimeout;
   let neuralAudio = null, objectAudioUrl = "", audioVersion = 0;
+
+  const requestMedia = constraints => {
+    if (!navigator.mediaDevices?.getUserMedia) throw new Error("media-unavailable");
+    return navigator.mediaDevices.getUserMedia(constraints);
+  };
+
+  function deviceError(error, kind) {
+    const name = kind === "mic" ? phrase("המיקרופון","microphone") : phrase("המצלמה","camera");
+    switch (error?.name) {
+      case "NotAllowedError":
+      case "SecurityError":
+        return phrase("הגישה אל " + name + " חסומה. פתחו את האתר ישירות ב־Chrome או Edge ואשרו גישה בהגדרות האתר.",
+          "Access to the " + name + " is blocked. Open the site directly in Chrome or Edge and allow access in site settings.");
+      case "NotFoundError":
+        return phrase(name + " לא זוהה במכשיר. חברו או הפעילו אותו ונסו שוב.",
+          "No " + name + " was found. Connect or enable it and try again.");
+      case "NotReadableError":
+        return phrase("לא ניתן לקרוא את " + name + ". סגרו אפליקציה אחרת שמשתמשת בו ונסו שוב.",
+          "Could not read the " + name + ". Close other apps using it and try again.");
+      default:
+        return phrase(name + " אינו זמין כאן. נסו לפתוח את האתר ישירות בדפדפן.",
+          "The " + name + " is unavailable here. Try opening the site directly in your browser.");
+    }
+  }
+
+  function collectSignal(stream, context, update) {
+    const analyser = context.createAnalyser();
+    const source = context.createMediaStreamSource(stream);
+    source.connect(analyser);
+    const samples = new Uint8Array(analyser.fftSize);
+    const timer = setInterval(() => {
+      if (context.state !== "running") return;
+      analyser.getByteTimeDomainData(samples);
+      update(voice.signalLevel(samples));
+    },100);
+    return () => { clearInterval(timer); source.disconnect(); };
+  }
 
   function refreshVoices() {
     const current = voiceSelect.value;
@@ -248,54 +286,53 @@ if (typeof document !== "undefined") {
     const originalLabel = button.textContent;
     button.textContent = phrase("ביטול בדיקה","Cancel check");
     get("sample-voice").disabled = true;
-    let stream, context, interval, timeout, permissionTimeout;
+    let stream, context, stopSignal, timeout, permissionTimeout;
+    const meter = get("mic-level");
     const finish = () => {
-      clearInterval(interval);
+      stopSignal?.();
       clearTimeout(timeout);
       clearTimeout(permissionTimeout);
       stream?.getTracks().forEach(track => track.stop());
       context?.close().catch(() => {});
       if (checkMic === controller) {
         checkMic = null;
+        meter.hidden = true;
         button.textContent = originalLabel;
         get("sample-voice").disabled = false;
       }
     };
     controller.signal.addEventListener("abort",finish,{once:true});
     try {
+      context = new AudioContext();
+      void context.resume().catch(() => {});
       deviceStatus.textContent = phrase("ממתין לגישה למיקרופון…","Waiting for microphone access…");
       permissionTimeout = setTimeout(() => {
         controller.abort();
         deviceStatus.textContent = phrase("לא התקבל אישור למיקרופון. אפשר לאשר בדפדפן ולנסות שוב.",
           "Microphone permission was not received. Allow access in your browser and try again.");
       },15000);
-      stream = await navigator.mediaDevices.getUserMedia({audio:true,video:false});
+      stream = await requestMedia({audio:true,video:false});
       clearTimeout(permissionTimeout);
       if (controller.signal.aborted) {
         stream.getTracks().forEach(track => track.stop());
         return;
       }
-      context = new AudioContext();
-      await context.resume();
-      if (controller.signal.aborted) return;
-      const analyser = context.createAnalyser();
-      context.createMediaStreamSource(stream).connect(analyser);
-      const samples = new Uint8Array(analyser.fftSize);
       let peak = 0;
+      meter.hidden = false;
+      meter.value = 0;
       deviceStatus.textContent = phrase("דברו עכשיו במשך ארבע שניות.","Speak now for four seconds.");
-      interval = setInterval(() => {
-        analyser.getByteTimeDomainData(samples);
-        peak = Math.max(peak,voice.signalLevel(samples));
-      },80);
+      stopSignal = collectSignal(stream,context,level => {
+        peak = Math.max(peak,level);
+        meter.value = level;
+      });
       timeout = setTimeout(() => {
         deviceStatus.textContent = peak >= 0.012
           ? phrase("נקלט אות מהמיקרופון.","The microphone picked up sound.")
           : phrase("לא נקלט אות ברור. בדקו שהמיקרופון הנכון נבחר ונסו שוב.","No clear signal was detected. Check the selected microphone and try again.");
         finish();
       },4000);
-    } catch {
-      if (!controller.signal.aborted) deviceStatus.textContent = phrase(
-        "הגישה למיקרופון לא הצליחה. בדקו הרשאות והגדרות קלט.","Microphone access failed. Check permissions and input settings.");
+    } catch (error) {
+      if (!controller.signal.aborted) deviceStatus.textContent = deviceError(error,"mic");
       finish();
     }
   }
@@ -314,24 +351,19 @@ if (typeof document !== "undefined") {
     if (!window.AudioContext || !navigator.mediaDevices?.getUserMedia) return;
     let stream, audio;
     try {
-      stream = await navigator.mediaDevices.getUserMedia({audio:true,video:false});
+      audio = new AudioContext();
+      void audio.resume().catch(() => {});
+      stream = await requestMedia({audio:true,video:false});
       if (recognition !== listener) {
         stream.getTracks().forEach(track => track.stop());
+        void audio.close().catch(() => {});
         return;
       }
-      audio = new AudioContext();
-      const analyser = audio.createAnalyser();
-      audio.createMediaStreamSource(stream).connect(analyser);
-      const samples = new Uint8Array(analyser.fftSize);
       const levels = [];
       audioSegments.push({prompt,levels});
-      const tick = setInterval(() => {
-        if (audio.state !== "running" || levels.length >= 24000) return;
-        analyser.getByteTimeDomainData(samples);
-        levels.push(voice.signalLevel(samples));
-      },100);
+      const stopSignal = collectSignal(stream,audio,level => { if (levels.length < 24000) levels.push(level); });
       audioMeter = () => {
-        clearInterval(tick);
+        stopSignal();
         stream.getTracks().forEach(track => track.stop());
         audio.close().catch(() => {});
       };
@@ -356,7 +388,7 @@ if (typeof document !== "undefined") {
   }
 
   async function startCamera() {
-    if (!preview || cameraSession) return;
+    if (cameraSession || (inInterview && !preview)) return;
     const controller = new AbortController();
     cameraSession = controller;
     camera.hidden = false;
@@ -369,29 +401,39 @@ if (typeof document !== "undefined") {
       cameraStatus.textContent = phrase("לא התקבל וידאו מהמצלמה. בדקו הרשאות ונסו שוב.",
         "No video was received. Check camera permission and try again.");
     },15000);
-    const failed = ({previewAvailable = false} = {}) => {
+    const failed = ({previewAvailable = false, deviceEnded = false, error} = {}) => {
       if (cameraSession !== controller) return;
       if (!previewAvailable) stopCamera();
       cameraStatus.textContent = previewAvailable
         ? phrase("התצוגה פועלת, אך מודל התנוחה לא זמין. אפשר לבדוק את המסגור בעצמכם.","Camera preview works, but the posture model is unavailable. You can still check your framing.")
-        : phrase("המצלמה אינה זמינה. בדקו הרשאות או המשיכו בלי מצלמה.","Camera access is unavailable. Check permissions or continue without video.");
+        : deviceEnded ? phrase("המצלמה התנתקה. אפשר להפעיל אותה מחדש.","Camera disconnected. Turn it on again to resume.")
+          : deviceError(error,"camera");
     };
     try {
-      const {observeCamera} = await import("./presence.mjs");
+      const presence = await import("./presence.mjs");
+      summarizeFrames = presence.summarizeFrames;
       if (controller.signal.aborted) return;
-      const active = await observeCamera(camera, frame => {
-        if (cameraSession !== controller || !frame || poseSamples.length >= 10000) return;
-        poseSamples.push(frame);
-        cameraStatus.textContent = phrase("ניתוח תנוחה פעיל","Posture analysis is active");
-      }, failed, controller.signal, {onPreview:() => {
+      let visibility;
+      await presence.observeCamera(camera, frame => {
+        if (cameraSession !== controller) return;
+        if (inInterview && poseSamples.length < 10000) {
+          poseSamples.push(frame);
+          const prompt = questions[index];
+          const frames = cameraFrames.get(prompt) || [];
+          frames.push(frame);
+          cameraFrames.set(prompt,frames);
+        }
+        if (visibility === Boolean(frame)) return;
+        visibility = Boolean(frame);
+        cameraStatus.textContent = frame ? phrase("המצלמה פועלת והראש והכתפיים מזוהים.","Camera is on and your head and shoulders are detected.")
+          : phrase("המצלמה פועלת. מקמו את הראש והכתפיים בפריים.","Camera is on. Keep your head and both shoulders in frame.");
+      }, failed, controller.signal, {open:requestMedia,onPreview:() => {
         clearTimeout(cameraAccessTimeout);
         if (cameraSession === controller) cameraStatus.textContent =
           phrase("המצלמה פועלת. מודל התנוחה נטען…","Camera is on. Loading the posture model…");
       }});
-      if (active && cameraSession === controller && !poseSamples.length) cameraStatus.textContent =
-        phrase("מקמו את הראש והכתפיים בתוך הפריים.","Keep your head and both shoulders in frame.");
-    } catch {
-      failed();
+    } catch (error) {
+      failed({error});
     }
   }
 
@@ -413,15 +455,19 @@ if (typeof document !== "undefined") {
 
   function stopTrial() {
     sessionId++;
+    inInterview = false;
     stopLocalCapture(true);
+    localJob = null;
     advancing = false;
     get("next").disabled = false;
     clearInterval(timer);
     stopMedia();
     stopCamera();
+    get("setup-camera").append(get("camera-box"));
   }
 
   function readAloud() {
+    if (localCapture || localJob) return;
     stopMedia();
     status.textContent = "";
     if (prefersHebrewVoice(language)) {
@@ -461,6 +507,7 @@ if (typeof document !== "undefined") {
   }
 
   function listen() {
+    if (localCapture || localJob) return;
     stopMedia();
     if (!Recognition) {
       status.textContent = messages.unavailable;
@@ -529,8 +576,12 @@ if (typeof document !== "undefined") {
     localCapture = null;
     clearTimeout(capture.timeout);
     capture.discard = discard;
-    if (capture.recorder?.state === "recording") capture.recorder.stop();
-    else capture.stream?.getTracks().forEach(track => track.stop());
+    capture.stopSignal?.();
+    capture.audio?.close().catch(() => {});
+    if (capture.recorder?.state === "recording") {
+      if (!discard) localJob = capture;
+      capture.recorder.stop();
+    } else capture.stream?.getTracks().forEach(track => track.stop());
     get("listen").hidden = false;
     get("stop").hidden = true;
     get("local-listen").disabled = false;
@@ -538,9 +589,13 @@ if (typeof document !== "undefined") {
   }
 
   async function recordLocally() {
-    if (localCapture || localJob || !navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) return;
+    if (localCapture || localJob) return;
+    if (!window.MediaRecorder) {
+      status.textContent = phrase("הקלטה מקומית אינה זמינה בדפדפן הזה.","Local recording is unavailable in this browser.");
+      return;
+    }
     stopMedia();
-    const capture = {run:sessionId,position:index,chunks:[]};
+    const capture = {run:sessionId,position:index,prompt:questions[index],chunks:[]};
     localCapture = capture;
     get("local-listen").disabled = true;
     get("stop").hidden = false;
@@ -553,7 +608,11 @@ if (typeof document !== "undefined") {
       }
     },15000);
     try {
-      capture.stream = await navigator.mediaDevices.getUserMedia({audio:true,video:false});
+      if (window.AudioContext) {
+        capture.audio = new AudioContext();
+        void capture.audio.resume().catch(() => {});
+      }
+      capture.stream = await requestMedia({audio:true,video:false});
       clearTimeout(capture.timeout);
       if (localCapture !== capture) {
         capture.stream.getTracks().forEach(track => track.stop());
@@ -564,14 +623,27 @@ if (typeof document !== "undefined") {
       recorder.ondataavailable = event => { if (event.data.size) capture.chunks.push(event.data); };
       recorder.onstop = () => {
         capture.stream.getTracks().forEach(track => track.stop());
-        if (capture.discard || !capture.chunks.length || sessionId !== capture.run) return;
+        if (capture.discard || !capture.chunks.length || sessionId !== capture.run) {
+          if (localJob === capture) localJob = null;
+          return;
+        }
         status.textContent = phrase("מתמלל במכשיר. בפעם הראשונה המודל יורד…","Transcribing on this device. The model downloads on first use…");
         const task = (async () => {
           try {
             const {transcribeLocally} = await import("./local-speech.mjs");
             const blob = new Blob(capture.chunks,{type:recorder.mimeType});
-            const text = await bounded(transcribeLocally(blob,language),90000);
+            const text = await bounded(transcribeLocally(blob,language,undefined,duration => { capture.duration = duration; }),90000);
             if (sessionId !== capture.run || index !== capture.position) return;
+            if (text) {
+              const count = text.split(/\s+/).length;
+              const seconds = capture.duration || 0;
+              const stats = responseSpeech.get(capture.prompt) || {words:0,seconds:0};
+              stats.words += count;
+              stats.seconds += seconds;
+              responseSpeech.set(capture.prompt,stats);
+              spokenWords += count;
+              listeningSeconds += seconds;
+            }
             answers[index] = [answer.value.trim(),text].filter(Boolean).join(" ").slice(0,answer.maxLength);
             answer.value = answers[index];
             status.textContent = text ? phrase("התמלול נוסף לתשובה. בדקו שמות ופרטים לפני שממשיכים.","Transcript added. Check names and details before continuing.")
@@ -587,12 +659,17 @@ if (typeof document !== "undefined") {
       };
       capture.timeout = setTimeout(() => { if (localCapture === capture) stopLocalCapture(); },90000);
       recorder.start(1000);
+      if (capture.audio) {
+        const levels = [];
+        audioSegments.push({prompt:capture.prompt,levels});
+        capture.stopSignal = collectSignal(capture.stream,capture.audio,level => levels.push(level));
+      }
       avatar.dataset.state = "listening";
       status.textContent = phrase("מקליט לתמלול מקומי. לחצו עצירה כשתסיימו.","Recording for local transcription. Select Stop when finished.");
-    } catch {
+    } catch (error) {
       if (localCapture === capture) {
         stopLocalCapture(true);
-        status.textContent = phrase("המיקרופון אינו זמין לתמלול מקומי.","The microphone is unavailable for local transcription.");
+        status.textContent = deviceError(error,"mic");
       }
     }
   }
@@ -632,11 +709,11 @@ if (typeof document !== "undefined") {
   }
 
   function responseFeedback(prompt, response) {
-    if (!response.trim()) return [ui.empty];
     const data = coach.analyzeAnswer(response,prompt,language);
     const kind = coach.questionKind(prompt);
     const feedback = [phrase("אורך התשובה: " + data.wordCount + " מילים.","Answer length: " + data.wordCount + " words.")];
-    if (kind === "behavioral") {
+    if (!response.trim()) feedback[0] = ui.empty;
+    else if (kind === "behavioral") {
       if (data.context && data.action && data.outcome) feedback.push(phrase(
         "בתשובה יש סימנים לרקע, לפעולה אישית ולתוצאה. בדקו שהתוצאה קשורה ישירות לשאלה.",
         "The answer includes cues for context, personal action and outcome. Check that the result directly addresses the question."));
@@ -664,44 +741,77 @@ if (typeof document !== "undefined") {
     const speech = responseSpeech.get(prompt);
     const pace = speech && spokenPace(speech.words,speech.seconds);
     if (pace) feedback.push(phrase("קצב משוער במיקרופון: " + pace + " מילים לדקה.","Estimated microphone pace: " + pace + " words per minute."));
-    const segments = audioSegments.filter(segment => segment.prompt === prompt);
-    if (segments.some(segment => segment.levels.length >= 30)) {
-      const gaps = segments.reduce((count,segment) => count + voice.countQuietGaps(segment.levels),0);
+    const segments = audioSegments.filter(segment => segment.prompt === prompt)
+      .map(segment => voice.summarizeSignal(segment.levels)).filter(Boolean);
+    if (segments.length) {
+      const gaps = segments.reduce((count,segment) => count + segment.gaps,0);
       feedback.push(phrase("קטעים שקטים בין קטעים חזקים יותר: " + gaps + ".","Quiet gaps between louder sections: " + gaps + "."));
     }
+    const framing = summarizeFrames?.(cameraFrames.get(prompt) || []);
+    if (framing?.count >= 5) feedback.push(phrase(
+      "בזמן השאלה, הראש והכתפיים היו בפריים ב־" + framing.visible + "% מהדגימות, וממורכזים ב־" + framing.centered + "% מהדגימות התקינות.",
+      "During this question, head and shoulders were detected in " + framing.visible + "% of sampled frames and centered in " + framing.centered + "% of usable frames."));
     return feedback;
+  }
+
+  function fillList(id, entries) {
+    const list = get(id);
+    list.replaceChildren();
+    entries.forEach(entry => {
+      const item = document.createElement("li");
+      item.textContent = entry;
+      list.append(item);
+    });
   }
 
   function review() {
     stopTrial();
     get("review-totals").textContent = messages.answered + " " +
       answers.filter(value => value.trim()).length + " / " + questions.length + ". " + messages.tips;
-    const delivery = get("delivery-review");
-    delivery.replaceChildren();
     const pace = spokenPace(spokenWords,listeningSeconds);
     const observations = [];
+    const actions = [];
+    const behavioral = questions.findIndex((prompt,i) => {
+      if (!answers[i].trim() || coach.questionKind(prompt) !== "behavioral") return false;
+      const cues = coach.analyzeAnswer(answers[i],prompt,language);
+      return !cues.action || !cues.outcome;
+    });
+    if (behavioral >= 0) actions.push(phrase(
+      "חזרו לשאלה " + (behavioral + 1) + " והוסיפו פעולה אחת שעשיתם ותוצאה שאפשר לתאר.",
+      "Revisit question " + (behavioral + 1) + " and add one action you took and an observable result."));
+    else if (answers.some(value => value.trim())) actions.push(phrase(
+      "בחרו תשובה אחת ותרגלו פתיחה ישירה שמחברת את הדוגמה לדרישה במשרה.",
+      "Choose one answer and rehearse a direct opening that links your example to a job requirement."));
+    else actions.push(phrase("ענו על שאלה אחת בקול ובדקו את התמלול לפני ההמשך.","Answer one question aloud and check your transcript before continuing."));
     observations.push(pace === null
       ? phrase("קול: אין מספיק דיבור מתומלל כדי להעריך קצב.","Voice: there is not enough transcribed speech to estimate pace.")
       : phrase("קול: כ־" + pace + " מילים לדקה בזמן שהמיקרופון הקשיב, כולל הפסקות. נסו לענות פעם נוספת בקצב שנוח לכם.",
         "Voice: about " + pace + " words per microphone minute, including pauses. Try the answer again at a comfortable pace."));
-    const monitored = audioSegments.reduce((count,segment) => count + segment.levels.length,0);
-    if (monitored >= 30) {
-      const gaps = audioSegments.reduce((count,segment) => count + voice.countQuietGaps(segment.levels),0);
-      observations.push(phrase("אות המיקרופון כלל " + gaps + " קטעים שקטים של כשנייה ומעלה בין קטעים עם קול. רעשי רקע והגדרות המיקרופון משפיעים על המדידה.",
-        "The microphone had " + gaps + " quiet gaps of roughly one second or more between louder sections. Background noise and microphone settings affect this estimate."));
+    const measured = audioSegments.map(segment => voice.summarizeSignal(segment.levels)).filter(Boolean);
+    if (measured.length) {
+      const total = measure => measured.reduce((count,segment) => count + segment[measure],0);
+      const seconds = Math.round(total("seconds"));
+      const audible = Math.round(100 * total("signalSeconds") / total("seconds"));
+      const gaps = total("gaps");
+      observations.push(phrase("אות המיקרופון: " + seconds + " שניות שנמדדו, " + audible + "% מעל סף השקט ו־" + gaps + " הפסקות פנימיות של כשנייה ומעלה. רעשי רקע משפיעים על המדידה.",
+        "Microphone signal: " + seconds + " measured seconds, " + audible + "% above the quiet threshold and " + gaps + " gaps of about a second or longer between audible sections. Background noise affects the measurement."));
+      if (gaps >= 2) actions.push(phrase("נסו לחזור על התשובה עם עצירה קצרה בסוף כל רעיון ולבדוק אם קל יותר לעקוב.",
+        "Rehearse the answer with a brief pause between ideas and see whether it is easier to follow."));
+    } else {
+      observations.push(phrase("אות המיקרופון: צריך לפחות שלוש שניות של דגימות עם אות מספיק ברור.","Microphone signal: at least three seconds of samples with a usable signal are needed."));
     }
-    if (poseSamples.length >= 5) {
-      const percent = property => Math.round(100 * poseSamples.filter(sample => sample[property]).length / poseSamples.length);
-      observations.push(phrase("מצלמה: הראש והכתפיים היו ממורכזים בכ־" + percent("centered") + "% מהדגימות התקינות. הכתפיים נראו מאוזנות בתמונה בכ־" + percent("level") + "%. אפשר לכוון מחדש את גובה המצלמה והכיסא.",
-        "Camera: head and shoulders were centered in about " + percent("centered") + "% of usable frames; shoulders appeared level in about " + percent("level") + "%. Try adjusting camera and chair height."));
+    const framing = summarizeFrames?.(poseSamples);
+    if (framing?.count >= 5) {
+      observations.push(phrase("מצלמה: הראש והכתפיים זוהו ב־" + framing.visible + "% מ־" + poseSamples.length + " הדגימות. בדגימות התקינות, הראש והכתפיים היו במרכז ב־" + framing.centered + "% והכתפיים נראו מאוזנות ב־" + framing.level + "%.",
+        "Camera: head and shoulders were detected in " + framing.visible + "% of " + poseSamples.length + " sampled frames. Of usable frames, " + framing.centered + "% were centered and shoulders appeared level in " + framing.level + "%."));
+      if (Math.min(framing.visible,framing.centered,framing.level) < 75) actions.push(phrase(
+        "כוונו את המצלמה לגובה העיניים ובדקו בתצוגה ששתי הכתפיים נשארות בפריים.",
+        "Set the camera near eye level and use the preview to check that both shoulders stay in frame."));
     } else if (preview) {
       observations.push(phrase("מצלמה: לא נאספו מספיק דגימות תקינות לניתוח ישיבה.","Camera: too few usable frames for posture feedback."));
     }
-    for (const observation of observations) {
-      const item = document.createElement("li");
-      item.textContent = observation;
-      delivery.append(item);
-    }
+    fillList("review-actions", actions);
+    fillList("delivery-review", observations);
     const list = get("review-list");
     list.replaceChildren();
     questions.forEach((prompt, i) => {
@@ -738,6 +848,7 @@ if (typeof document !== "undefined") {
     language = get("interview-language").value;
     const kind = get("application").value;
     preview = get("practice-mode").value === "preview";
+    inInterview = true;
     const role = get("role").value;
     const job = get("job").value;
     const organization = get(kind === "military" ? "purpose" : "company").value;
@@ -757,8 +868,10 @@ if (typeof document !== "undefined") {
     audioSegments = [];
     responseSpeech = new Map();
     poseSamples = [];
-    get("camera-box").hidden = !preview;
-    cameraStatus.textContent = "";
+    cameraFrames = new Map();
+    if (preview) get("interview-camera").append(get("camera-box"));
+    else stopCamera();
+    if (!cameraSession) cameraStatus.textContent = "";
     answers = [""];
     index = 0;
     deadline = Date.now() + (preview ? 2400000 : 300000);
@@ -766,10 +879,11 @@ if (typeof document !== "undefined") {
     timer = setInterval(updateClock, 250);
     updateClock();
     renderQuestion();
+    if (preview && camera.srcObject) void camera.play().catch(() => {});
   });
   answer.addEventListener("input", () => { answers[index] = answer.value; });
   get("previous").addEventListener("click", () => {
-    if (advancing || index === 0) return;
+    if (advancing || index === 0 || localCapture || localJob) return;
     index--;
     renderQuestion();
   });
@@ -852,7 +966,16 @@ if (typeof document !== "undefined") {
   }
   get("next").addEventListener("click",nextQuestion);
   get("enable-interview-model").addEventListener("click",enableModel);
-  get("finish").addEventListener("click", review);
+  get("finish").addEventListener("click", async () => {
+    if (advancing) return;
+    if (localCapture || localJob) {
+      status.textContent = phrase("עצרו את ההקלטה והמתינו לתמלול לפני פתיחת הדוח.","Stop recording and wait for transcription before opening the report.");
+      return;
+    }
+    const run = sessionId;
+    await finishListening();
+    if (run === sessionId) review();
+  });
   get("speak").addEventListener("click", readAloud);
   get("listen").addEventListener("click", listen);
   get("local-listen").addEventListener("click",recordLocally);
@@ -897,7 +1020,8 @@ if (typeof document !== "undefined") {
     const sections = questions.map((prompt, i) => [prompt, answers[i],
       ...responseFeedback(prompt,answers[i])].join("\n"));
     const delivery = Array.from(get("delivery-review").children).map(item => item.textContent).join("\n");
-    const url = URL.createObjectURL(new Blob([ui.summary + "\n" + get("review-totals").textContent + "\n" + delivery + "\n\n" + sections.join("\n\n")],
+    const actions = Array.from(get("review-actions").children).map(item => item.textContent).join("\n");
+    const url = URL.createObjectURL(new Blob([ui.summary + "\n" + get("review-totals").textContent + "\n" + actions + "\n\n" + delivery + "\n\n" + sections.join("\n\n")],
       {type:"text/plain;charset=utf-8"}));
     const link = document.createElement("a");
     link.href = url;

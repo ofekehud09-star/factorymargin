@@ -3,6 +3,13 @@ import assert from "node:assert/strict";
 import voice from "../site/interview/voice.js";
 const { secondsRemaining, speechLocale, appendSpeech } = voice;
 
+test("voice metrics disregard leading and trailing quiet and omit insufficient signals", () => {
+  assert.equal(voice.summarizeSignal(Array(40).fill(0.002)),null);
+  const levels = [...Array(5).fill(0.002),...Array(15).fill(0.08),...Array(11).fill(0.002),
+    ...Array(12).fill(0.05),...Array(10).fill(0.002)];
+  assert.deepEqual(voice.summarizeSignal(levels),{seconds:5.3,signalSeconds:2.7,gaps:1,peak:0.08});
+});
+
 test("the five-minute trial uses a deadline and never displays a negative time", () => {
   assert.equal(secondsRemaining(301000, 1000), 300);
   assert.equal(secondsRemaining(301000, 300500), 1);

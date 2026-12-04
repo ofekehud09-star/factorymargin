@@ -11,6 +11,18 @@ export function frameObservation(landmarks, aspect) {
     level: Math.abs(left.y - right.y) / span <= 0.18 };
 }
 
+export function summarizeFrames(frames) {
+  const usable = frames.filter(Boolean);
+  const percent = count => Math.round(100 * count / frames.length);
+  if (!frames.length) return null;
+  const result = { count:usable.length, visible:percent(usable.length) };
+  if (usable.length < 5) return result;
+  for (const property of ["centered","level"]) {
+    result[property] = Math.round(100 * usable.filter(frame => frame[property]).length / usable.length);
+  }
+  return result;
+}
+
 async function loadDetector() {
   const {FilesetResolver,PoseLandmarker} = await import(sdk + "/vision_bundle.mjs");
   const assets = await FilesetResolver.forVisionTasks(sdk + "/wasm");
@@ -37,6 +49,11 @@ export async function observeCamera(video, onFrame, onFailure, signal, {
     if (video.srcObject === stream) video.srcObject = null;
   };
   signal.addEventListener("abort", close, {once:true});
+  stream.getVideoTracks?.().forEach(track => track.addEventListener("ended", () => {
+    if (signal.aborted) return;
+    close();
+    onFailure({deviceEnded:true});
+  }, {once:true}));
   try {
     if (signal.aborted) { close(); return; }
     video.srcObject = stream;
