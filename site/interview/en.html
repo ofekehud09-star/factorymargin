@@ -2,23 +2,28 @@
 <html lang="en" dir="ltr"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Practice a job interview in English or Hebrew | Interview Room</title><meta name="description" content="Practice privately before the real interview. Choose a language, tailor questions to a role and get prompts for improving your answers.">
-<link rel="stylesheet" href="style.css"><script src="app.js" defer></script></head>
+<link rel="stylesheet" href="style.css"><script src="voice.js" defer></script><script src="app.js" defer></script></head>
 <body><header class="wrap navigation"><a class="brand" href="en.html">Interview Room</a><a class="language" href="index.html" lang="he">עברית</a></header>
-<main><section class="hero"><div class="wrap"><h1>Walk into the interview with practiced answers.</h1><p>Practice privately before the real interview. Choose a language, tailor questions to a role and get prompts for improving your answers.</p><a class="button" href="#setup">Start practice</a></div></section>
+<main><section class="hero"><div class="wrap"><h1>Walk into the interview with practiced answers.</h1><p>Practice privately before the real interview. Choose a language, tailor questions to a role and get prompts for improving your answers.</p><a class="button" href="#setup">Start 5-minute trial</a></div></section>
 <div class="wrap workspace">
 <section id="setup" class="panel" aria-labelledby="setup-title"><h2 id="setup-title">Set up your practice</h2>
-<form id="setup-form"><div class="split">
+<form id="setup-form"><label>Application type<select id="application"><option value="work">Civilian job</option><option value="military">Military role</option></select></label>
+<div class="split">
 <label>Interview language<select id="interview-language"><option value="he" >עברית</option><option value="en" selected>English</option></select></label>
 <label>Interview format<select id="format"><option value="0">General interview</option><option value="1">Behavioral questions</option><option value="2">Role-specific interview</option></select></label>
-</div><label>Job title<input id="role" maxlength="100" dir="auto" placeholder="e.g. Product manager"></label>
+</div><label id="company-field">Company name<input id="company" maxlength="100" dir="auto"></label>
+<label id="reason-field" hidden>Purpose of the military interview<input id="purpose" maxlength="140" dir="auto"></label>
+<p id="military-note" class="fine" hidden>Use general information only. Do not enter sensitive or classified military information.</p><label>Job title<input id="role" maxlength="100" dir="auto" placeholder="e.g. Product manager"></label>
 <label>Job requirements<textarea id="job" rows="5" maxlength="2000" dir="auto" aria-describedby="job-help" placeholder="Project management
 Working with customers"></textarea></label>
-<p class="fine" id="job-help">Paste up to 2,000 characters. Put each requirement on its own line for more focused questions.</p><button type="submit">Start practice</button></form><noscript><p>Enable JavaScript to practice.</p></noscript></section>
-<section id="interview" class="panel" hidden aria-labelledby="question"><p id="progress" class="fine" role="status"></p><h2 id="question" tabindex="-1"></h2>
+<p class="fine" id="job-help">Paste up to 2,000 characters. Put each requirement on its own line for more focused questions.</p><button type="submit">Start 5-minute trial</button></form><noscript><p>Enable JavaScript to practice.</p></noscript></section>
+<section id="interview" class="panel" hidden aria-labelledby="question"><p id="progress" class="fine" role="status"></p><p id="clock" class="fine" role="timer"><bdi>5:00</bdi></p><h2 id="question" tabindex="-1"></h2>
+<div class="actions"><button type="button" class="secondary" id="speak">Read question aloud</button><button type="button" id="listen">Speak into microphone</button><button type="button" id="stop" class="secondary" hidden>Stop microphone</button></div>
+<p class="fine">Type if voice recognition is unavailable. The browser may send microphone audio to its recognition provider.</p><p id="speech-status" class="fine" role="status"></p>
 <label>My answer<textarea id="answer" rows="8" maxlength="5000" dir="auto"></textarea></label>
 <div class="actions"><button type="button" class="secondary" id="previous">Previous</button><button type="button" id="next">Next</button><button type="button" class="secondary" id="finish">Review answers</button></div>
 <button type="button" id="edit" class="text-button">Back to setup</button></section>
-<section id="review" class="panel" hidden aria-labelledby="review-title"><h2 id="review-title" tabindex="-1">Practice review</h2><p class="fine">Feedback uses simple rules. It does not assess grammar, truthfulness or employer fit.</p><ol id="review-list"></ol>
+<section id="review" class="panel" hidden aria-labelledby="review-title"><h2 id="review-title" tabindex="-1">Practice review</h2><p class="fine">The review includes answers, skipped questions and tips based on length and structure. The trial has no video analysis.</p><p id="review-totals"></p><ol id="review-list"></ol>
 <div class="actions"><button type="button" id="download">Download review</button><button type="button" id="restart" class="secondary">New practice</button></div></section>
-<aside class="panel side"><h2>Written answer review</h2><p>A proposed human review of up to five answers, with notes and one example rewrite. Suggested pilot price: ₪89. Orders are currently closed.</p><hr><p class="fine">The job post and answers stay in page memory. Download the review if you want to keep it.</p></aside>
+<aside class="panel side"><h2>Camera interview plans</h2><p>40 minutes per interview. These plans are not open for purchase yet.</p><ul class="price-list"><li>One interview · ₪30</li><li>Daily pass · ₪100</li><li>Weekly pass · ₪300</li></ul><hr><p class="fine">The trial never requests camera access. Answers stay in page memory unless you download them.</p></aside>
 </div></main><footer class="wrap">Interview Room</footer></body></html>

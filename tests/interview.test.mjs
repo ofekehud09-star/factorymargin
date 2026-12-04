@@ -21,3 +21,12 @@ test("answer notes distinguish blank answers and check for concrete numbers", ()
   assert.deepEqual(answerNotes("Saved 10 hours"), ["short", "number"]);
   assert.deepEqual(answerNotes("I helped"), ["short", "check"]);
 });
+test("military practice uses role and interview purpose instead of the company questions", () => {
+  const prompts = makeQuestions("he", 2, "תפקיד הדרכה", "", {kind:"military", organization:"ראיון מיון"});
+  assert.match(prompts[0], /תפקיד הדרכה · ראיון מיון/);
+  assert.match(prompts[1], /בצוות תחת לחץ/);
+});
+test("the company is included in the interview context", () => {
+  assert.match(makeQuestions("en", 0, "Designer", "", {kind:"work", organization:"Example Company"})[1],
+    /Designer · Example Company/);
+});
