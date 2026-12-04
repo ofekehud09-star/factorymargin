@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en" dir="ltr"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Compare travel eSIM costs | BillCheck</title><meta name="description" content="Compare how much two eSIM plans cost for your trip, including extra data you may need.">
+<link rel="canonical" href="https://billcheck-il.netlify.app/esim">
+<link rel="alternate" hreflang="en" href="https://billcheck-il.netlify.app/esim">
+<link rel="alternate" hreflang="he" href="https://billcheck-il.netlify.app/esim-he">
+<link rel="stylesheet" href="billcheck.css"><script src="esim.js" defer></script></head>
+<body><header class="wrap top"><a class="brand" href="index.html">BillCheck</a><nav class="nav"><a href="index.html">Monthly bills</a><a class="language" href="esim-he.html" lang="he">עברית</a></nav></header>
+<main><section class="hero"><div class="wrap"><h1>Compare travel eSIM costs</h1><p>Compare how much two eSIM plans cost for your trip, including extra data you may need.</p></div></section>
+<section class="wrap work" aria-label="Compare travel eSIM costs"><form id="travel">
+<div class="settings"><label>Trip days<input type="number" id="days" value="10" min="1" max="365" step="1" required></label><label>Data you need (GB)<input type="number" id="usage" value="8" min="0.01" max="10000" step="0.01" required></label>
+<label>Currency<select id="currency"><option>ILS</option><option selected>USD</option><option>EUR</option><option>GBP</option></select></label></div><p>Example prices are illustrative. Enter 0 for add-on data if the provider does not offer a top-up.</p>
+<div class="offers"><fieldset class="offer"><legend>Plan A</legend><label>Base price<input type="number" id="p00" value="12" min="0" max="10000" step="0.01" required></label>
+<label>Included data (GB)<input type="number" id="p01" value="5" min="0" max="10000" step="0.01" required></label>
+<label>Valid for (days)<input type="number" id="p02" value="15" min="1" max="365" step="1" required></label>
+<label>Data per add-on (GB)<input type="number" id="p03" value="2" min="0" max="10000" step="0.01" required></label>
+<label>Price per add-on<input type="number" id="p04" value="5" min="0" max="10000" step="0.01" required></label></fieldset>
+<fieldset class="offer"><legend>Plan B</legend><label>Base price<input type="number" id="p10" value="18" min="0" max="10000" step="0.01" required></label>
+<label>Included data (GB)<input type="number" id="p11" value="10" min="0" max="10000" step="0.01" required></label>
+<label>Valid for (days)<input type="number" id="p12" value="30" min="1" max="365" step="1" required></label>
+<label>Data per add-on (GB)<input type="number" id="p13" value="0" min="0" max="10000" step="0.01" required></label>
+<label>Price per add-on<input type="number" id="p14" value="0" min="0" max="10000" step="0.01" required></label></fieldset></div></form>
+<section class="result" aria-labelledby="result-title"><h2 id="result-title">Comparison</h2><p id="verdict" role="status"></p><div id="totals"></div></section>
+</section><section class="wrap guide"><h2>Check before you buy</h2><p>Check country coverage, device compatibility and when validity begins. This calculator treats add-ons as extra data within the base plan’s validity. Check with your provider if add-ons extend validity or must be bought before you run out.</p></section></main>
+<footer class="wrap"><strong>BillCheck</strong></footer></body></html>

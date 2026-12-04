@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="he" dir="rtl"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>השוואת מחירי eSIM לחו״ל | BillCheck</title><meta name="description" content="השוו כמה יעלו שתי חבילות eSIM לפי אורך הנסיעה, נפח הגלישה ועלות התוספות.">
+<link rel="canonical" href="https://billcheck-il.netlify.app/esim-he">
+<link rel="alternate" hreflang="en" href="https://billcheck-il.netlify.app/esim">
+<link rel="alternate" hreflang="he" href="https://billcheck-il.netlify.app/esim-he">
+<link rel="stylesheet" href="billcheck.css"><script src="esim.js" defer></script></head>
+<body><header class="wrap top"><a class="brand" href="he.html">BillCheck</a><nav class="nav"><a href="he.html">השוואת חשבונות</a><a class="language" href="esim.html" lang="en">English</a></nav></header>
+<main><section class="hero"><div class="wrap"><h1>השוואת מחירי eSIM לחו״ל</h1><p>השוו כמה יעלו שתי חבילות eSIM לפי אורך הנסיעה, נפח הגלישה ועלות התוספות.</p></div></section>
+<section class="wrap work" aria-label="השוואת מחירי eSIM לחו״ל"><form id="travel">
+<div class="settings"><label>ימי נסיעה<input type="number" id="days" value="10" min="1" max="365" step="1" required></label><label>גלישה נדרשת (GB)<input type="number" id="usage" value="8" min="0.01" max="10000" step="0.01" required></label>
+<label>מטבע<select id="currency"><option selected>ILS</option><option>USD</option><option>EUR</option><option>GBP</option></select></label></div><p>המחירים להמחשה. אם אין אפשרות לרכוש תוספת גלישה, הזינו 0 בשדה הנפח לתוספת.</p>
+<div class="offers"><fieldset class="offer"><legend>חבילה א׳</legend><label>מחיר החבילה<input type="number" id="p00" value="12" min="0" max="10000" step="0.01" required></label>
+<label>גלישה כלולה (GB)<input type="number" id="p01" value="5" min="0" max="10000" step="0.01" required></label>
+<label>תוקף בימים<input type="number" id="p02" value="15" min="1" max="365" step="1" required></label>
+<label>גלישה בכל תוספת (GB)<input type="number" id="p03" value="2" min="0" max="10000" step="0.01" required></label>
+<label>מחיר לכל תוספת<input type="number" id="p04" value="5" min="0" max="10000" step="0.01" required></label></fieldset>
+<fieldset class="offer"><legend>חבילה ב׳</legend><label>מחיר החבילה<input type="number" id="p10" value="18" min="0" max="10000" step="0.01" required></label>
+<label>גלישה כלולה (GB)<input type="number" id="p11" value="10" min="0" max="10000" step="0.01" required></label>
+<label>תוקף בימים<input type="number" id="p12" value="30" min="1" max="365" step="1" required></label>
+<label>גלישה בכל תוספת (GB)<input type="number" id="p13" value="0" min="0" max="10000" step="0.01" required></label>
+<label>מחיר לכל תוספת<input type="number" id="p14" value="0" min="0" max="10000" step="0.01" required></label></fieldset></div></form>
+<section class="result" aria-labelledby="result-title"><h2 id="result-title">השוואת החבילות</h2><p id="verdict" role="status"></p><div id="totals"></div></section>
+</section><section class="wrap guide"><h2>מה לבדוק לפני הרכישה</h2><p>בדקו שהיעד והמכשיר נתמכים ומתי מתחיל תוקף החבילה. המחשבון מניח שתוספת גלישה מוסיפה נפח במסגרת התוקף המקורי. בדקו אצל הספק אם התוספת מאריכה את התוקף או אם צריך לרכוש אותה לפני שהגלישה נגמרת.</p></section></main>
+<footer class="wrap"><strong>BillCheck</strong></footer></body></html>
