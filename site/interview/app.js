@@ -1,5 +1,7 @@
 "use strict";
 
+const coach = typeof module !== "undefined" ? require("./coaching.js") : window.interviewCoaching;
+
 const bank = {"he":[["ספרו בקצרה על עצמכם ועל הניסיון שרלוונטי לתפקיד.","למה התפקיד הזה מעניין אתכם?","ספרו על בעיה מורכבת שפתרתם. מה עשיתם ומה הייתה התוצאה?","איך אתם מחליטים מה לעשות קודם כשיש כמה משימות דחופות?","אילו שאלות תרצו לשאול את המראיין?"],["ספרו על אי הסכמה בצוות ואיך התמודדתם איתה.","תארו טעות שלמדתם ממנה. מה שיניתם בעקבותיה?","ספרו על משימה שנדרשתם ללמוד במהירות.","תנו דוגמה למצב שבו שיניתם כיוון בעקבות משוב.","תארו הישג שאפשר למדוד. מה הייתה התרומה שלכם?"],["תארו פרויקט שבו יישמתם מיומנות רלוונטית לתפקיד.","מה הייתם בודקים לפני שתבחרו גישה לבעיה חדשה בתחום?","ספרו על החלטה מקצועית שכללה פשרה ומה שכנע אתכם לבחור בה.","איך הייתם בודקים שהתוצאה עומדת בדרישות?","מה הייתם משפרים בפרויקט מקצועי שעשיתם?"]],"en":[["Tell me about yourself and the experience most relevant to this role.","What interests you about this role?","Describe a difficult problem you solved. What did you do, and what changed?","How do you prioritize when several tasks are urgent?","What would you like to ask the interviewer?"],["Tell me about a disagreement with a teammate. How did you handle it?","Describe a mistake you learned from. What did you change afterward?","Tell me about a task you had to learn quickly.","Give an example of changing direction after feedback.","Describe a measurable achievement and the part you played."],["Describe a project where you applied a skill relevant to this role.","How would you evaluate approaches to an unfamiliar problem in this field?","Tell me about a technical trade-off and why you made it.","How would you check that your work met the requirements?","What would you improve about a past project?"]]};
 const words = {"he":{"question":"שאלה","summary":"סיכום תרגול","empty":"לא נכתבה תשובה.","short":"כדאי להוסיף פרטים או דוגמה קונקרטית.","specific":"בדקו שהצגתם את הפעולה שלכם ואת התוצאה, ולא רק את הרקע.","check":"אם זה מתאים לשאלה, נסו להוסיף תוצאה שאפשר לתאר במספר או במדד.","number":"כללתם מספר. בדקו שהוא מבהיר את ההשפעה של העבודה שלכם."},"en":{"question":"Question","summary":"Practice review","empty":"No answer entered.","short":"Add more detail or a specific example.","specific":"Check that you explain what you did and what happened, as well as the context.","check":"If it fits the question, add a concrete result or measurement.","number":"You included a number. Check that it explains the impact of your work."}};
 
@@ -32,6 +34,15 @@ function makeQuestions(language, format, role, job, context = {}) {
       ? "תנו דוגמה לעבודה שלכם שרלוונטית לדרישה הזאת: " + requirement
       : "Give an example from your work that relates to this requirement: " + requirement;
   });
+  if (!military && context.kind === "work") {
+    const prompts = coach.rolePrompts(role, job, language);
+    if (prompts.length && context.expanded) questions.splice(2, 0, ...prompts);
+    else if (prompts.length && requirements.length < 2) questions[2 + requirements.length] = prompts[0];
+    if (requirements.length && context.expanded) questions.splice(questions.length - 1, 0,
+      language === "he"
+        ? "מה יהיה הצעד הראשון שלכם בתפקיד כדי להתמודד עם הדרישה הזאת, ואיך תדעו שהצלחתם? " + requirements[0]
+        : "What would you do first in this role to address this requirement, and how would you measure success? " + requirements[0]);
+  }
   return questions;
 }
 
@@ -41,11 +52,18 @@ function answerNotes(answer) {
   return [text.split(/\s+/).length < 25 ? "short" : "specific", /[0-9]/.test(text) ? "number" : "check"];
 }
 
-function followUp(language, answer, index) {
-  if (!answer.trim() || index % 2 !== 0) return "";
+function followUp(language, answer, index, question = "") {
+  if (!answer.trim() || index % 2 !== 0 || coach.questionKind(question) === "closing") return "";
   if (/[0-9]/.test(answer)) return language === "he"
     ? "הזכרתם מספר. איך מדדתם את התוצאה, ומה הייתה התרומה האישית שלכם?"
     : "You mentioned a number. How did you measure the result, and what was your own contribution?";
+  const cues = coach.analyzeAnswer(answer,question,language);
+  if (cues.action && !cues.outcome) return language === "he"
+    ? "הבנתי מה עשיתם. מה השתנה בעקבות הפעולה, ואיך ידעתם שהיא הצליחה?"
+    : "I heard what you did. What changed afterward, and how did you know it worked?";
+  if (coach.questionKind(question) === "situational") return language === "he"
+    ? "מה תבדקו לפני הצעד הראשון, ומה יגרום לכם לשנות כיוון?"
+    : "What would you check before that first step, and what would make you change direction?";
   return language === "he"
     ? "תודה. תוכלו לתת דוגמה אחת ולפרט מה עשיתם בעצמכם ומה השתנה?"
     : "Thank you. Can you give one example, explain what you did personally, and describe what changed?";
@@ -74,16 +92,20 @@ if (typeof document !== "undefined") {
   let language, index, questions, answers, core, deadline, timer, recognition, recognitionStarted;
   let preview = false, cameraSession, spokenWords = 0, listeningSeconds = 0, poseSamples = [];
   let audioMeter, audioSegments = [];
+  let activeUtterance, mouthPulse, activeSpeechStats, responseSpeech = new Map();
   const followUpsAdded = new Set();
 
   function trackListening() {
     if (recognitionStarted !== undefined) {
-      listeningSeconds += (performance.now() - recognitionStarted) / 1000;
+      const duration = (performance.now() - recognitionStarted) / 1000;
+      listeningSeconds += duration;
+      if (activeSpeechStats) activeSpeechStats.seconds += duration;
       recognitionStarted = undefined;
+      activeSpeechStats = undefined;
     }
   }
 
-  async function meterMic(listener) {
+  async function meterMic(listener, prompt) {
     if (!window.AudioContext || !navigator.mediaDevices?.getUserMedia) return;
     let stream, audio;
     try {
@@ -97,7 +119,7 @@ if (typeof document !== "undefined") {
       audio.createMediaStreamSource(stream).connect(analyser);
       const samples = new Uint8Array(analyser.fftSize);
       const levels = [];
-      audioSegments.push(levels);
+      audioSegments.push({prompt,levels});
       const tick = setInterval(() => {
         if (audio.state !== "running" || levels.length >= 24000) return;
         analyser.getByteTimeDomainData(samples);
@@ -161,7 +183,10 @@ if (typeof document !== "undefined") {
     const activeRecognition = recognition;
     recognition = null;
     activeRecognition?.abort();
+    activeUtterance = null;
+    clearTimeout(mouthPulse);
     window.speechSynthesis?.cancel();
+    delete avatar.dataset.mouth;
     avatar.dataset.state = "idle";
     get("listen").hidden = false;
     get("stop").hidden = true;
@@ -189,12 +214,29 @@ if (typeof document !== "undefined") {
       status.textContent = messages.unsupported;
       return;
     }
-    const best = matching.find(candidate => candidate.localService) || matching[0];
+    const best = matching.find(candidate => /natural|neural|premium|enhanced/i.test(candidate.name))
+      || matching.find(candidate => candidate.lang.toLowerCase() === utterance.lang.toLowerCase())
+      || matching[0];
     if (best) utterance.voice = best;
-    utterance.onstart = () => { avatar.dataset.state = "speaking"; };
-    utterance.onend = () => { avatar.dataset.state = "idle"; };
-    utterance.onerror = event => {
+    activeUtterance = utterance;
+    utterance.onstart = () => {
+      if (activeUtterance === utterance) avatar.dataset.state = "speaking";
+    };
+    utterance.onboundary = event => {
+      if (activeUtterance !== utterance || event.name === "sentence") return;
+      clearTimeout(mouthPulse);
+      avatar.dataset.mouth = "open";
+      mouthPulse = setTimeout(() => { delete avatar.dataset.mouth; },150);
+    };
+    utterance.onend = () => {
+      if (activeUtterance !== utterance) return;
       avatar.dataset.state = "idle";
+      delete avatar.dataset.mouth;
+    };
+    utterance.onerror = event => {
+      if (activeUtterance !== utterance) return;
+      avatar.dataset.state = "idle";
+      delete avatar.dataset.mouth;
       if (!["canceled","interrupted"].includes(event.error)) status.textContent = messages.unsupported;
     };
     window.speechSynthesis.speak(utterance);
@@ -208,6 +250,9 @@ if (typeof document !== "undefined") {
     }
     const listener = new Recognition();
     const questionIndex = index;
+    const prompt = questions[index];
+    const stats = responseSpeech.get(prompt) || {words:0,seconds:0};
+    responseSpeech.set(prompt,stats);
     recognition = listener;
     listener.lang = voice.speechLocale(language);
     listener.continuous = true;
@@ -215,13 +260,18 @@ if (typeof document !== "undefined") {
     listener.onresult = event => {
       if (recognition !== listener || index !== questionIndex) return;
       const spoken = voice.appendSpeech("",event.results,event.resultIndex,10000);
-      if (spoken) spokenWords += spoken.split(/\s+/).length;
+      if (spoken) {
+        const count = spoken.split(/\s+/).length;
+        spokenWords += count;
+        stats.words += count;
+      }
       answer.value = voice.appendSpeech(answer.value, event.results, event.resultIndex, answer.maxLength);
       answers[index] = answer.value;
     };
     listener.onstart = () => {
       if (recognition !== listener) return;
       recognitionStarted = performance.now();
+      activeSpeechStats = stats;
       avatar.dataset.state = "listening";
       status.textContent = messages.listening;
     };
@@ -240,7 +290,7 @@ if (typeof document !== "undefined") {
     };
     try {
       listener.start();
-      void meterMic(listener);
+      void meterMic(listener,prompt);
       get("listen").hidden = true;
       get("stop").hidden = false;
     } catch {
@@ -272,6 +322,47 @@ if (typeof document !== "undefined") {
     readAloud();
   }
 
+  function responseFeedback(prompt, response) {
+    if (!response.trim()) return [ui.empty];
+    const data = coach.analyzeAnswer(response,prompt,language);
+    const kind = coach.questionKind(prompt);
+    const feedback = [phrase("אורך התשובה: " + data.wordCount + " מילים.","Answer length: " + data.wordCount + " words.")];
+    if (kind === "behavioral") {
+      if (data.context && data.action && data.outcome) feedback.push(phrase(
+        "בתשובה יש סימנים לרקע, לפעולה אישית ולתוצאה. בדקו שהתוצאה קשורה ישירות לשאלה.",
+        "The answer includes cues for context, personal action and outcome. Check that the result directly addresses the question."));
+      else {
+        const missing = [];
+        if (!data.context) missing.push(phrase("משפט רקע קצר","one sentence of context"));
+        if (!data.action) missing.push(phrase("פעולה שאתם ביצעתם","an action you personally took"));
+        if (!data.outcome) missing.push(phrase("מה השתנה או מה למדתם","what changed or what you learned"));
+        feedback.push(phrase("בתרגול הבא הוסיפו: ","On your next attempt, add: ") + missing.join(", ") + ".");
+      }
+    } else if (kind === "situational") {
+      feedback.push(phrase("תרגלו תשובה בסדר הזה: מה תבדקו קודם, מה תעשו, ולפי מה תדעו שהפתרון עובד.",
+        "Practice this sequence: what you would check first, what you would do, and how you would tell if it worked."));
+    } else if (kind === "closing") {
+      feedback.push(phrase("שאלו על מדד הצלחה בתפקיד או על אתגר שהצוות פותר עכשיו.",
+        "Ask about a measure of success in the role or a challenge the team is solving now."));
+    } else {
+      feedback.push(phrase("פתחו במשפט ישיר על ההתאמה לתפקיד, הוסיפו דוגמה וחברו אותה לצורך של הצוות.",
+        "Open with one direct sentence about your fit, add an example, and connect it to a team need."));
+    }
+    if (data.requirementHits.length) feedback.push(phrase("מילים מהדרישה שהופיעו בתשובה: ","Requirement terms included: ") +
+      data.requirementHits.join(", ") + ".");
+    if (data.fillers) feedback.push(phrase("זוהו " + data.fillers + " ביטויי מילוי בטקסט. אפשר לתרגל עצירה קצרה במקומם.",
+      data.fillers + " possible filler expressions appeared in the text. Try replacing them with a short pause."));
+    const speech = responseSpeech.get(prompt);
+    const pace = speech && spokenPace(speech.words,speech.seconds);
+    if (pace) feedback.push(phrase("קצב משוער במיקרופון: " + pace + " מילים לדקה.","Estimated microphone pace: " + pace + " words per minute."));
+    const segments = audioSegments.filter(segment => segment.prompt === prompt);
+    if (segments.some(segment => segment.levels.length >= 30)) {
+      const gaps = segments.reduce((count,segment) => count + voice.countQuietGaps(segment.levels),0);
+      feedback.push(phrase("קטעים שקטים בין קטעים חזקים יותר: " + gaps + ".","Quiet gaps between louder sections: " + gaps + "."));
+    }
+    return feedback;
+  }
+
   function review() {
     stopTrial();
     get("review-totals").textContent = messages.answered + " " +
@@ -284,9 +375,9 @@ if (typeof document !== "undefined") {
       ? phrase("קול: אין מספיק דיבור מתומלל כדי להעריך קצב.","Voice: there is not enough transcribed speech to estimate pace.")
       : phrase("קול: כ־" + pace + " מילים לדקה בזמן שהמיקרופון הקשיב, כולל הפסקות. נסו לענות פעם נוספת בקצב שנוח לכם.",
         "Voice: about " + pace + " words per microphone minute, including pauses. Try the answer again at a comfortable pace."));
-    const monitored = audioSegments.reduce((count,segment) => count + segment.length,0);
+    const monitored = audioSegments.reduce((count,segment) => count + segment.levels.length,0);
     if (monitored >= 30) {
-      const gaps = audioSegments.reduce((count,segment) => count + voice.countQuietGaps(segment),0);
+      const gaps = audioSegments.reduce((count,segment) => count + voice.countQuietGaps(segment.levels),0);
       observations.push(phrase("אות המיקרופון כלל " + gaps + " קטעים שקטים של כשנייה ומעלה בין קטעים עם קול. רעשי רקע והגדרות המיקרופון משפיעים על המדידה.",
         "The microphone had " + gaps + " quiet gaps of roughly one second or more between louder sections. Background noise and microphone settings affect this estimate."));
     }
@@ -319,9 +410,9 @@ if (typeof document !== "undefined") {
         response.className = "response";
         item.append(response);
       }
-      for (const key of answerNotes(answers[i])) {
+      for (const note of responseFeedback(prompt,answers[i])) {
         const feedback = document.createElement("p");
-        feedback.textContent = ui[key];
+        feedback.textContent = note;
         feedback.className = "fine";
         item.append(feedback);
       }
@@ -335,9 +426,9 @@ if (typeof document !== "undefined") {
     event.preventDefault();
     language = get("interview-language").value;
     const kind = get("application").value;
-    questions = makeQuestions(language, Number(get("format").value), get("role").value, get("job").value,
-      {kind, organization:get(kind === "military" ? "purpose" : "company").value});
     preview = get("practice-mode").value === "preview";
+    questions = makeQuestions(language, Number(get("format").value), get("role").value, get("job").value,
+      {kind, expanded:preview, organization:get(kind === "military" ? "purpose" : "company").value});
     if (preview) {
       const extra = bank[language][kind === "military" ? 1 : (Number(get("format").value) + 1) % 3];
       questions.push(...extra.filter(prompt => !questions.includes(prompt)));
@@ -347,6 +438,7 @@ if (typeof document !== "undefined") {
     spokenWords = 0;
     listeningSeconds = 0;
     audioSegments = [];
+    responseSpeech = new Map();
     poseSamples = [];
     get("camera-box").hidden = !preview;
     cameraStatus.textContent = "";
@@ -363,7 +455,7 @@ if (typeof document !== "undefined") {
   get("next").addEventListener("click", () => {
     const original = core[index];
     if (preview && original !== null && !followUpsAdded.has(original)) {
-      const prompt = followUp(language,answers[index],original);
+      const prompt = followUp(language,answers[index],original,questions[index]);
       if (prompt) {
         followUpsAdded.add(original);
         questions.splice(index + 1,0,prompt);
@@ -406,7 +498,7 @@ if (typeof document !== "undefined") {
   });
   get("download").addEventListener("click", () => {
     const sections = questions.map((prompt, i) => [prompt, answers[i],
-      ...answerNotes(answers[i]).map(key => ui[key])].join("\n"));
+      ...responseFeedback(prompt,answers[i])].join("\n"));
     const delivery = Array.from(get("delivery-review").children).map(item => item.textContent).join("\n");
     const url = URL.createObjectURL(new Blob([ui.summary + "\n" + get("review-totals").textContent + "\n" + delivery + "\n\n" + sections.join("\n\n")],
       {type:"text/plain;charset=utf-8"}));
