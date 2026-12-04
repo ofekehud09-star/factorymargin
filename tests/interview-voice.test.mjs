@@ -23,3 +23,13 @@ test("quiet periods are only counted between active microphone samples", () => {
   assert.equal(voice.countQuietGaps([...silence,0.1,...silence,0.1,...silence]),1);
   assert.equal(voice.signalLevel(Uint8Array.from([128,128])),0);
 });
+test("voice selection favors the most natural option within the chosen language", () => {
+  const voices = [
+    {name:"Default",lang:"en-US",default:true},
+    {name:"Neural English",lang:"en-GB"},
+    {name:"Neural Hebrew",lang:"he-IL"},
+  ];
+  assert.equal(voice.rankVoices(voices,"en")[0].name,"Neural English");
+  assert.deepEqual(voice.rankVoices(voices,"he").map(item => item.name),["Neural Hebrew"]);
+  assert.equal(voice.formatForSpeech("Start here  ·  Then move on"),"Start here. Then move on");
+});

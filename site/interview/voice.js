@@ -8,6 +8,20 @@ function speechLocale(language) {
   return language === "he" ? "he-IL" : "en-US";
 }
 
+function rankVoices(voices, language) {
+  const locale = speechLocale(language).toLowerCase();
+  const score = candidate => {
+    const quality = /natural|neural|premium|enhanced/i.test(candidate.name) ? 8 : 0;
+    return quality + (candidate.lang.toLowerCase() === locale ? 4 : 0) + (candidate.default ? 1 : 0);
+  };
+  return Array.from(voices).filter(candidate => candidate.lang.toLowerCase().split(/[-_]/)[0] === language)
+    .sort((left,right) => score(right) - score(left));
+}
+
+function formatForSpeech(question) {
+  return question.replace(/\s*[•|·]\s*/g, ". ").replace(/\s+/g, " ").trim();
+}
+
 function appendSpeech(text, results, start, limit) {
   const additions = Array.from(results).slice(start)
     .filter(result => result.isFinal)
@@ -35,6 +49,6 @@ function countQuietGaps(levels, threshold = 0.015, minimumSamples = 10) {
   return gaps;
 }
 
-const voiceTools = {secondsRemaining,speechLocale,appendSpeech,signalLevel,countQuietGaps};
+const voiceTools = {secondsRemaining,speechLocale,rankVoices,formatForSpeech,appendSpeech,signalLevel,countQuietGaps};
 if (typeof module !== "undefined") module.exports = voiceTools;
 if (typeof window !== "undefined") window.interviewVoice = voiceTools;

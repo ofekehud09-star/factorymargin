@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { frameObservation } from "../site/interview/presence.mjs";
+import { frameObservation, observeCamera } from "../site/interview/presence.mjs";
 
 function pose(x, tilt) {
   const landmarks = [];
@@ -17,4 +17,21 @@ test("uncertain landmarks do not produce a posture observation", () => {
   const landmarks = pose(0.5,0);
   landmarks[12].visibility = 0.4;
   assert.equal(frameObservation(landmarks,1.33),null);
+});
+test("the camera preview survives a failed model load, then releases the camera on exit", async () => {
+  const controller = new AbortController();
+  let released = false;
+  const stream = {getTracks:() => [{stop:() => { released = true; }}]};
+  const video = {srcObject:null,play:async () => {}};
+  let failure;
+  const result = await observeCamera(video,() => {},detail => { failure = detail; },controller.signal,{
+    open:async constraints => { assert.equal(constraints.audio,false); return stream; },
+    load:async () => { throw new Error("Simulated model outage"); },
+  });
+  assert.equal(result,undefined);
+  assert.equal(video.srcObject,stream);
+  assert.deepEqual(failure,{previewAvailable:true});
+  controller.abort();
+  assert.equal(released,true);
+  assert.equal(video.srcObject,null);
 });

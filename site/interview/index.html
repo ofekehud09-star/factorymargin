@@ -16,7 +16,12 @@
 <p id="military-note" class="fine" hidden>כתבו רק מידע כללי. אל תזינו מידע צבאי רגיש או מסווג.</p><label>שם התפקיד<input id="role" maxlength="100" dir="auto" placeholder="למשל מנהל מוצר"></label>
 <label>דרישות מהמשרה<textarea id="job" rows="5" maxlength="2000" dir="auto" aria-describedby="job-help" placeholder="ניהול פרויקטים
 עבודה עם לקוחות"></textarea></label>
-<p class="fine" id="job-help">אפשר להדביק עד 2,000 תווים. שורה נפרדת לכל דרישה תיתן שאלות ממוקדות יותר.</p><button type="submit">התחלת ראיון</button></form><noscript><p>יש להפעיל JavaScript כדי לתרגל.</p></noscript></section>
+<p class="fine" id="job-help">אפשר להדביק עד 2,000 תווים. שורה נפרדת לכל דרישה תיתן שאלות ממוקדות יותר.</p><details class="device-check"><summary>בדיקת קול ומיקרופון</summary>
+<div class="split"><label>קול המראיין<select id="interviewer-voice"><option value="">בחירה אוטומטית</option></select></label>
+<label>קצב הקראה<select id="interviewer-rate"><option value="0.85">רגוע</option><option value="0.96" selected>רגיל</option><option value="1.08">מהיר</option></select></label></div>
+<div class="actions"><button type="button" class="secondary" id="sample-voice">השמעת קול לדוגמה</button><button type="button" class="secondary" id="check-mic">בדיקת מיקרופון מקומית</button></div>
+<p id="device-note" class="fine">בדיקת המיקרופון מודדת עוצמה בלבד במשך כמה שניות. היא אינה שומרת הקלטה או מבצעת תמלול.</p><p id="device-status" class="fine" role="status"></p></details>
+<button type="submit">התחלת ראיון</button></form><noscript><p>יש להפעיל JavaScript כדי לתרגל.</p></noscript></section>
 <section id="interview" class="panel" hidden aria-labelledby="question"><p id="progress" class="fine" role="status"></p><div class="stage"><figure id="avatar" class="avatar" data-state="idle">
 <div class="interviewer" aria-hidden="true"><div class="chair"></div><div class="body"></div><div class="neck"></div><div class="head"><i class="hair"></i><i class="eyes"></i><i class="nose"></i><i class="mouth"></i></div><div class="desk"></div></div>
 <figcaption>מראיין וירטואלי</figcaption></figure>

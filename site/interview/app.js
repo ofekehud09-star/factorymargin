@@ -89,11 +89,116 @@ if (typeof document !== "undefined") {
   const isHebrew = document.documentElement.lang === "he";
   const phrase = (he,en) => isHebrew ? he : en;
   const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const deviceStatus = get("device-status");
+  const voiceSelect = get("interviewer-voice");
+  const synth = window.speechSynthesis;
   let language, index, questions, answers, core, deadline, timer, recognition, recognitionStarted;
   let preview = false, cameraSession, spokenWords = 0, listeningSeconds = 0, poseSamples = [];
   let audioMeter, audioSegments = [];
   let activeUtterance, mouthPulse, activeSpeechStats, responseSpeech = new Map();
   const followUpsAdded = new Set();
+  let checkMic = null;
+
+  function refreshVoices() {
+    const current = voiceSelect.value;
+    const available = voice.rankVoices(synth?.getVoices() || [],get("interview-language").value);
+    voiceSelect.replaceChildren(new Option(phrase("בחירה אוטומטית","Automatic"),""));
+    for (const candidate of available) {
+      const label = candidate.name + (candidate.localService ? "" : phrase(" · מקוון"," · online"));
+      voiceSelect.add(new Option(label,candidate.voiceURI));
+    }
+    if (available.some(candidate => candidate.voiceURI === current)) voiceSelect.value = current;
+  }
+
+  function createUtterance(text, selectedLanguage) {
+    if (!synth || !window.SpeechSynthesisUtterance) return null;
+    const matching = voice.rankVoices(synth.getVoices(),selectedLanguage);
+    if (synth.getVoices().length && !matching.length) return null;
+    const utterance = new SpeechSynthesisUtterance(voice.formatForSpeech(text));
+    utterance.lang = voice.speechLocale(selectedLanguage);
+    const rate = Number(get("interviewer-rate").value);
+    utterance.rate = rate;
+    const best = matching.find(candidate => candidate.voiceURI === voiceSelect.value) || matching[0];
+    if (best) {
+      utterance.voice = best;
+      utterance.lang = best.lang;
+    }
+    return utterance;
+  }
+
+  function sampleVoice() {
+    const selected = get("interview-language").value;
+    const text = selected === "he"
+      ? "שלום, נעים להכיר. נתחיל בשאלה קצרה על הניסיון שלכם."
+      : "Hello, it's nice to meet you. Let's start with a question about your experience.";
+    const utterance = createUtterance(text,selected);
+    if (!utterance) {
+      deviceStatus.textContent = messages.unsupported;
+      return;
+    }
+    synth.cancel();
+    utterance.onstart = () => { deviceStatus.textContent = phrase("משמיע דוגמה…","Playing a sample…"); };
+    utterance.onend = () => { deviceStatus.textContent = phrase("ההשמעה הסתיימה.","Sample finished."); };
+    utterance.onerror = event => {
+      if (!["canceled","interrupted"].includes(event.error)) deviceStatus.textContent = messages.unsupported;
+    };
+    deviceStatus.textContent = phrase("מכין את הקול…","Preparing the voice…");
+    synth.speak(utterance);
+  }
+
+  async function testMicrophone() {
+    if (checkMic) return;
+    if (!navigator.mediaDevices?.getUserMedia || !window.AudioContext) {
+      deviceStatus.textContent = phrase("בדיקת מיקרופון אינה זמינה כאן.","The microphone check is unavailable here.");
+      return;
+    }
+    const controller = new AbortController();
+    checkMic = controller;
+    const button = get("check-mic");
+    button.disabled = true;
+    let stream, context, interval, timeout;
+    const finish = () => {
+      clearInterval(interval);
+      clearTimeout(timeout);
+      stream?.getTracks().forEach(track => track.stop());
+      context?.close().catch(() => {});
+      if (checkMic === controller) {
+        checkMic = null;
+        button.disabled = false;
+      }
+    };
+    controller.signal.addEventListener("abort",finish,{once:true});
+    try {
+      deviceStatus.textContent = phrase("ממתין לגישה למיקרופון…","Waiting for microphone access…");
+      stream = await navigator.mediaDevices.getUserMedia({audio:true,video:false});
+      if (controller.signal.aborted) {
+        stream.getTracks().forEach(track => track.stop());
+        return;
+      }
+      context = new AudioContext();
+      await context.resume();
+      if (controller.signal.aborted) return;
+      const analyser = context.createAnalyser();
+      context.createMediaStreamSource(stream).connect(analyser);
+      const samples = new Uint8Array(analyser.fftSize);
+      let peak = 0;
+      deviceStatus.textContent = phrase("דברו עכשיו במשך ארבע שניות.","Speak now for four seconds.");
+      interval = setInterval(() => {
+        analyser.getByteTimeDomainData(samples);
+        peak = Math.max(peak,voice.signalLevel(samples));
+      },80);
+      timeout = setTimeout(() => {
+        deviceStatus.textContent = peak >= 0.012
+          ? phrase("נקלט אות מהמיקרופון.","The microphone picked up sound.")
+          : phrase("לא נקלט אות ברור. בדקו שהמיקרופון הנכון נבחר ונסו שוב.","No clear signal was detected. Check the selected microphone and try again.");
+        finish();
+      },4000);
+    } catch {
+      if (!controller.signal.aborted) deviceStatus.textContent = phrase(
+        "הגישה למיקרופון לא הצליחה. בדקו הרשאות והגדרות קלט.","Microphone access failed. Check permissions and input settings.");
+      finish();
+    }
+  }
 
   function trackListening() {
     if (recognitionStarted !== undefined) {
@@ -157,20 +262,22 @@ if (typeof document !== "undefined") {
     get("enable-camera").hidden = true;
     get("disable-camera").hidden = false;
     cameraStatus.textContent = phrase("מפעיל מצלמה ומודל תנוחה…","Starting camera and posture model…");
-    const failed = () => {
+    const failed = ({previewAvailable = false} = {}) => {
       if (cameraSession !== controller) return;
-      stopCamera();
-      cameraStatus.textContent = phrase("ניתוח המצלמה לא זמין כרגע. אפשר להמשיך בלי מצלמה.","Camera analysis is unavailable. You can continue without it.");
+      if (!previewAvailable) stopCamera();
+      cameraStatus.textContent = previewAvailable
+        ? phrase("התצוגה פועלת, אך מודל התנוחה לא זמין. אפשר לבדוק את המסגור בעצמכם.","Camera preview works, but the posture model is unavailable. You can still check your framing.")
+        : phrase("המצלמה אינה זמינה. בדקו הרשאות או המשיכו בלי מצלמה.","Camera access is unavailable. Check permissions or continue without video.");
     };
     try {
       const {observeCamera} = await import("./presence.mjs");
       if (controller.signal.aborted) return;
-      await observeCamera(camera, frame => {
+      const active = await observeCamera(camera, frame => {
         if (cameraSession !== controller || !frame || poseSamples.length >= 10000) return;
         poseSamples.push(frame);
         cameraStatus.textContent = phrase("ניתוח תנוחה פעיל","Posture analysis is active");
       }, failed, controller.signal);
-      if (cameraSession === controller && !poseSamples.length) cameraStatus.textContent =
+      if (active && cameraSession === controller && !poseSamples.length) cameraStatus.textContent =
         phrase("מקמו את הראש והכתפיים בתוך הפריים.","Keep your head and both shoulders in frame.");
     } catch {
       failed();
@@ -201,23 +308,11 @@ if (typeof document !== "undefined") {
   function readAloud() {
     stopMedia();
     status.textContent = "";
-    if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) {
+    const utterance = createUtterance(questions[index],language);
+    if (!utterance) {
       status.textContent = messages.unsupported;
       return;
     }
-    const utterance = new SpeechSynthesisUtterance(questions[index]);
-    utterance.lang = voice.speechLocale(language);
-    utterance.rate = 0.92;
-    const voices = window.speechSynthesis.getVoices();
-    const matching = voices.filter(candidate => candidate.lang.toLowerCase().startsWith(language));
-    if (voices.length && !matching.length) {
-      status.textContent = messages.unsupported;
-      return;
-    }
-    const best = matching.find(candidate => /natural|neural|premium|enhanced/i.test(candidate.name))
-      || matching.find(candidate => candidate.lang.toLowerCase() === utterance.lang.toLowerCase())
-      || matching[0];
-    if (best) utterance.voice = best;
     activeUtterance = utterance;
     utterance.onstart = () => {
       if (activeUtterance === utterance) avatar.dataset.state = "speaking";
@@ -239,7 +334,7 @@ if (typeof document !== "undefined") {
       delete avatar.dataset.mouth;
       if (!["canceled","interrupted"].includes(event.error)) status.textContent = messages.unsupported;
     };
-    window.speechSynthesis.speak(utterance);
+    synth.speak(utterance);
   }
 
   function listen() {
@@ -275,8 +370,14 @@ if (typeof document !== "undefined") {
       avatar.dataset.state = "listening";
       status.textContent = messages.listening;
     };
-    listener.onerror = () => {
-      if (recognition === listener) status.textContent = messages.unavailable;
+    listener.onerror = event => {
+      if (recognition !== listener) return;
+      if (event.error === "not-allowed" || event.error === "service-not-allowed") {
+        status.textContent = phrase("הדפדפן חסם את התמלול. אפשר לבדוק הרשאת מיקרופון או להקליד.",
+          "The browser blocked transcription. Check microphone permission or type your answer.");
+      } else if (event.error === "no-speech") {
+        status.textContent = phrase("לא זוהה דיבור. התקרבו למיקרופון ונסו שוב.","No speech was detected. Move closer to the microphone and try again.");
+      } else status.textContent = messages.unavailable;
     };
     listener.onend = () => {
       if (recognition !== listener) return;
@@ -424,6 +525,7 @@ if (typeof document !== "undefined") {
 
   form.addEventListener("submit", event => {
     event.preventDefault();
+    checkMic?.abort();
     language = get("interview-language").value;
     const kind = get("application").value;
     preview = get("practice-mode").value === "preview";
@@ -483,15 +585,21 @@ if (typeof document !== "undefined") {
     get("military-note").hidden = !military;
   }
   get("application").addEventListener("change", updateApplication);
+  get("interview-language").addEventListener("change",refreshVoices);
+  get("sample-voice").addEventListener("click",sampleVoice);
+  get("check-mic").addEventListener("click",testMicrophone);
+  synth?.addEventListener("voiceschanged",refreshVoices);
+  refreshVoices();
   updateApplication();
   get("edit").addEventListener("click", () => { stopTrial(); show("setup"); get("interview-language").focus(); });
-  window.addEventListener("pagehide", stopTrial);
+  window.addEventListener("pagehide", () => { checkMic?.abort(); stopTrial(); });
   get("restart").addEventListener("click", () => {
     questions = [];
     answers = [];
     answer.value = "";
     get("review-list").replaceChildren();
     form.reset();
+    refreshVoices();
     updateApplication();
     show("setup");
     get("interview-language").focus();

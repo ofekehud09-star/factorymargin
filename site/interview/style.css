@@ -9,3 +9,4 @@
 .review-question{border-inline-start:3px solid #738db8;padding-inline-start:.6rem}
 @keyframes interviewer-blink{0%,37%,41%,75%,79%,100%{scale:1 1}39%,77%{scale:1 .14}}
 @media(prefers-reduced-motion:reduce){.avatar .eyes{animation:none}}
+.device-check{margin:.75rem 0 1rem;padding:.65rem .8rem;border:1px solid var(--line);border-radius:.55rem}.device-check summary{cursor:pointer;font-weight:700}.device-check [role=status]:empty{display:none}

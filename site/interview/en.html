@@ -16,7 +16,12 @@
 <p id="military-note" class="fine" hidden>Use general information only. Do not enter sensitive or classified military information.</p><label>Job title<input id="role" maxlength="100" dir="auto" placeholder="e.g. Product manager"></label>
 <label>Job requirements<textarea id="job" rows="5" maxlength="2000" dir="auto" aria-describedby="job-help" placeholder="Project management
 Working with customers"></textarea></label>
-<p class="fine" id="job-help">Paste up to 2,000 characters. Put each requirement on its own line for more focused questions.</p><button type="submit">Start interview</button></form><noscript><p>Enable JavaScript to practice.</p></noscript></section>
+<p class="fine" id="job-help">Paste up to 2,000 characters. Put each requirement on its own line for more focused questions.</p><details class="device-check"><summary>Check voice and microphone</summary>
+<div class="split"><label>Interviewer voice<select id="interviewer-voice"><option value="">Automatic</option></select></label>
+<label>Speaking pace<select id="interviewer-rate"><option value="0.85">Calm</option><option value="0.96" selected>Normal</option><option value="1.08">Fast</option></select></label></div>
+<div class="actions"><button type="button" class="secondary" id="sample-voice">Play a voice sample</button><button type="button" class="secondary" id="check-mic">Check microphone locally</button></div>
+<p id="device-note" class="fine">The microphone check measures sound level for a few seconds. It does not record or transcribe audio.</p><p id="device-status" class="fine" role="status"></p></details>
+<button type="submit">Start interview</button></form><noscript><p>Enable JavaScript to practice.</p></noscript></section>
 <section id="interview" class="panel" hidden aria-labelledby="question"><p id="progress" class="fine" role="status"></p><div class="stage"><figure id="avatar" class="avatar" data-state="idle">
 <div class="interviewer" aria-hidden="true"><div class="chair"></div><div class="body"></div><div class="neck"></div><div class="head"><i class="hair"></i><i class="eyes"></i><i class="nose"></i><i class="mouth"></i></div><div class="desk"></div></div>
 <figcaption>Virtual interviewer</figcaption></figure>

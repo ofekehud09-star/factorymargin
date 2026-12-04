@@ -11,13 +11,27 @@ export function frameObservation(landmarks, aspect) {
     level: Math.abs(left.y - right.y) / span <= 0.18 };
 }
 
-export async function observeCamera(video, onFrame, onFailure, signal) {
-  const stream = await navigator.mediaDevices.getUserMedia({video:{width:{ideal:640},height:{ideal:480}},audio:false});
+async function loadDetector() {
+  const {FilesetResolver,PoseLandmarker} = await import(sdk + "/vision_bundle.mjs");
+  const assets = await FilesetResolver.forVisionTasks(sdk + "/wasm");
+  return PoseLandmarker.createFromOptions(assets,{
+    baseOptions:{modelAssetPath:poseModel,delegate:"CPU"},runningMode:"VIDEO",numPoses:1,
+  });
+}
+
+export async function observeCamera(video, onFrame, onFailure, signal, {
+  open = constraints => navigator.mediaDevices.getUserMedia(constraints),
+  load = loadDetector,
+} = {}) {
+  const stream = await open({video:{width:{ideal:640},height:{ideal:480}},audio:false});
   let detector, timer, lastTime = -1;
-  const close = () => {
+  const closeModel = () => {
     clearInterval(timer);
     detector?.close();
     detector = undefined;
+  };
+  const close = () => {
+    closeModel();
     stream.getTracks().forEach(track => track.stop());
     if (video.srcObject === stream) video.srcObject = null;
   };
@@ -26,11 +40,12 @@ export async function observeCamera(video, onFrame, onFailure, signal) {
     if (signal.aborted) { close(); return; }
     video.srcObject = stream;
     await video.play();
-    const {FilesetResolver,PoseLandmarker} = await import(sdk + "/vision_bundle.mjs");
-    const assets = await FilesetResolver.forVisionTasks(sdk + "/wasm");
-    detector = await PoseLandmarker.createFromOptions(assets,{
-      baseOptions:{modelAssetPath:poseModel,delegate:"CPU"},runningMode:"VIDEO",numPoses:1,
-    });
+    try {
+      detector = await load();
+    } catch {
+      if (!signal.aborted) onFailure({previewAvailable:true});
+      return;
+    }
     if (signal.aborted) { close(); return; }
     timer = setInterval(() => {
       if (video.readyState < 2 || video.currentTime === lastTime) return;
@@ -39,10 +54,11 @@ export async function observeCamera(video, onFrame, onFailure, signal) {
         const result = detector.detectForVideo(video,performance.now());
         onFrame(frameObservation(result.landmarks[0],video.videoWidth / video.videoHeight));
       } catch {
-        close();
-        if (!signal.aborted) onFailure();
+        closeModel();
+        if (!signal.aborted) onFailure({previewAvailable:true});
       }
     },350);
+    return true;
   } catch (error) {
     close();
     if (!signal.aborted) throw error;
