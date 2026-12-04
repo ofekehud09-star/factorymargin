@@ -30,3 +30,9 @@ test("the company is included in the interview context", () => {
   assert.match(makeQuestions("en", 0, "Designer", "", {kind:"work", organization:"Example Company"})[1],
     /Designer · Example Company/);
 });
+test("follow-ups respond to measurable claims or ask for a concrete example", () => {
+  assert.match(interview.followUp("en","I saved 12 hours",0), /How did you measure/);
+  assert.match(interview.followUp("he","פתרתי את הבעיה",2), /דוגמה אחת/);
+  assert.equal(interview.followUp("en","",0),"");
+  assert.equal(interview.followUp("en","A response",1),"");
+});

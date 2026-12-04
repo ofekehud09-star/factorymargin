@@ -18,3 +18,8 @@ test("only final new transcript segments are added, without exceeding the input 
   const pending = Object.assign([{transcript:"pending"}], {isFinal:false});
   assert.equal(appendSpeech("Saved text ", [final("old"),pending,final("new words")], 1, 15), "Saved text new ");
 });
+test("quiet periods are only counted between active microphone samples", () => {
+  const silence = Array(12).fill(0);
+  assert.equal(voice.countQuietGaps([...silence,0.1,...silence,0.1,...silence]),1);
+  assert.equal(voice.signalLevel(Uint8Array.from([128,128])),0);
+});

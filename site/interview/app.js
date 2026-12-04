@@ -41,7 +41,21 @@ function answerNotes(answer) {
   return [text.split(/\s+/).length < 25 ? "short" : "specific", /[0-9]/.test(text) ? "number" : "check"];
 }
 
-if (typeof module !== "undefined") module.exports = { makeQuestions, answerNotes };
+function followUp(language, answer, index) {
+  if (!answer.trim() || index % 2 !== 0) return "";
+  if (/[0-9]/.test(answer)) return language === "he"
+    ? "הזכרתם מספר. איך מדדתם את התוצאה, ומה הייתה התרומה האישית שלכם?"
+    : "You mentioned a number. How did you measure the result, and what was your own contribution?";
+  return language === "he"
+    ? "תודה. תוכלו לתת דוגמה אחת ולפרט מה עשיתם בעצמכם ומה השתנה?"
+    : "Thank you. Can you give one example, explain what you did personally, and describe what changed?";
+}
+
+function spokenPace(words, seconds) {
+  return words >= 5 && seconds >= 5 ? Math.round(words * 60 / seconds) : null;
+}
+
+if (typeof module !== "undefined") module.exports = {makeQuestions,answerNotes,followUp,spokenPace};
 if (typeof document !== "undefined") {
   const ui = words[document.documentElement.lang];
   const messages = voiceCopy[document.documentElement.lang];
@@ -51,14 +65,104 @@ if (typeof document !== "undefined") {
   const question = get("question");
   const form = get("setup-form");
   const status = get("speech-status");
+  const avatar = get("avatar");
+  const camera = get("camera");
+  const cameraStatus = get("camera-status");
+  const isHebrew = document.documentElement.lang === "he";
+  const phrase = (he,en) => isHebrew ? he : en;
   const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-  let language, index, questions, answers, deadline, timer, recognition;
+  let language, index, questions, answers, core, deadline, timer, recognition, recognitionStarted;
+  let preview = false, cameraSession, spokenWords = 0, listeningSeconds = 0, poseSamples = [];
+  let audioMeter, audioSegments = [];
+  const followUpsAdded = new Set();
+
+  function trackListening() {
+    if (recognitionStarted !== undefined) {
+      listeningSeconds += (performance.now() - recognitionStarted) / 1000;
+      recognitionStarted = undefined;
+    }
+  }
+
+  async function meterMic(listener) {
+    if (!window.AudioContext || !navigator.mediaDevices?.getUserMedia) return;
+    let stream, audio;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({audio:true,video:false});
+      if (recognition !== listener) {
+        stream.getTracks().forEach(track => track.stop());
+        return;
+      }
+      audio = new AudioContext();
+      const analyser = audio.createAnalyser();
+      audio.createMediaStreamSource(stream).connect(analyser);
+      const samples = new Uint8Array(analyser.fftSize);
+      const levels = [];
+      audioSegments.push(levels);
+      const tick = setInterval(() => {
+        if (audio.state !== "running" || levels.length >= 24000) return;
+        analyser.getByteTimeDomainData(samples);
+        levels.push(voice.signalLevel(samples));
+      },100);
+      audioMeter = () => {
+        clearInterval(tick);
+        stream.getTracks().forEach(track => track.stop());
+        audio.close().catch(() => {});
+      };
+    } catch {
+      stream?.getTracks().forEach(track => track.stop());
+      audio?.close().catch(() => {});
+    }
+  }
+
+  function stopMeter() {
+    audioMeter?.();
+    audioMeter = null;
+  }
+
+  function stopCamera() {
+    cameraSession?.abort();
+    cameraSession = null;
+    camera.hidden = true;
+    get("enable-camera").hidden = false;
+    get("disable-camera").hidden = true;
+  }
+
+  async function startCamera() {
+    if (!preview || cameraSession) return;
+    const controller = new AbortController();
+    cameraSession = controller;
+    camera.hidden = false;
+    get("enable-camera").hidden = true;
+    get("disable-camera").hidden = false;
+    cameraStatus.textContent = phrase("מפעיל מצלמה ומודל תנוחה…","Starting camera and posture model…");
+    const failed = () => {
+      if (cameraSession !== controller) return;
+      stopCamera();
+      cameraStatus.textContent = phrase("ניתוח המצלמה לא זמין כרגע. אפשר להמשיך בלי מצלמה.","Camera analysis is unavailable. You can continue without it.");
+    };
+    try {
+      const {observeCamera} = await import("./presence.mjs");
+      if (controller.signal.aborted) return;
+      await observeCamera(camera, frame => {
+        if (cameraSession !== controller || !frame || poseSamples.length >= 10000) return;
+        poseSamples.push(frame);
+        cameraStatus.textContent = phrase("ניתוח תנוחה פעיל","Posture analysis is active");
+      }, failed, controller.signal);
+      if (cameraSession === controller && !poseSamples.length) cameraStatus.textContent =
+        phrase("מקמו את הראש והכתפיים בתוך הפריים.","Keep your head and both shoulders in frame.");
+    } catch {
+      failed();
+    }
+  }
 
   function stopMedia() {
+    trackListening();
+    stopMeter();
     const activeRecognition = recognition;
     recognition = null;
     activeRecognition?.abort();
     window.speechSynthesis?.cancel();
+    avatar.dataset.state = "idle";
     get("listen").hidden = false;
     get("stop").hidden = true;
   }
@@ -66,6 +170,7 @@ if (typeof document !== "undefined") {
   function stopTrial() {
     clearInterval(timer);
     stopMedia();
+    stopCamera();
   }
 
   function readAloud() {
@@ -86,7 +191,10 @@ if (typeof document !== "undefined") {
     }
     const best = matching.find(candidate => candidate.localService) || matching[0];
     if (best) utterance.voice = best;
+    utterance.onstart = () => { avatar.dataset.state = "speaking"; };
+    utterance.onend = () => { avatar.dataset.state = "idle"; };
     utterance.onerror = event => {
+      avatar.dataset.state = "idle";
       if (!["canceled","interrupted"].includes(event.error)) status.textContent = messages.unsupported;
     };
     window.speechSynthesis.speak(utterance);
@@ -106,24 +214,33 @@ if (typeof document !== "undefined") {
     listener.interimResults = false;
     listener.onresult = event => {
       if (recognition !== listener || index !== questionIndex) return;
+      const spoken = voice.appendSpeech("",event.results,event.resultIndex,10000);
+      if (spoken) spokenWords += spoken.split(/\s+/).length;
       answer.value = voice.appendSpeech(answer.value, event.results, event.resultIndex, answer.maxLength);
       answers[index] = answer.value;
     };
     listener.onstart = () => {
-      if (recognition === listener) status.textContent = messages.listening;
+      if (recognition !== listener) return;
+      recognitionStarted = performance.now();
+      avatar.dataset.state = "listening";
+      status.textContent = messages.listening;
     };
     listener.onerror = () => {
       if (recognition === listener) status.textContent = messages.unavailable;
     };
     listener.onend = () => {
       if (recognition !== listener) return;
+      trackListening();
+      stopMeter();
       recognition = null;
+      avatar.dataset.state = "thinking";
       get("listen").hidden = false;
       get("stop").hidden = true;
       if (status.textContent === messages.listening) status.textContent = "";
     };
     try {
       listener.start();
+      void meterMic(listener);
       get("listen").hidden = true;
       get("stop").hidden = false;
     } catch {
@@ -133,9 +250,7 @@ if (typeof document !== "undefined") {
   }
 
   function updateClock() {
-    const remaining = voice.secondsRemaining(deadline, Date.now());
-    get("clock").firstElementChild.textContent = Math.floor(remaining / 60) + ":" + String(remaining % 60).padStart(2, "0");
-    if (!remaining) review();
+    if (!voice.secondsRemaining(deadline, Date.now())) review();
   }
 
   function show(id) {
@@ -161,6 +276,32 @@ if (typeof document !== "undefined") {
     stopTrial();
     get("review-totals").textContent = messages.answered + " " +
       answers.filter(value => value.trim()).length + " / " + questions.length + ". " + messages.tips;
+    const delivery = get("delivery-review");
+    delivery.replaceChildren();
+    const pace = spokenPace(spokenWords,listeningSeconds);
+    const observations = [];
+    observations.push(pace === null
+      ? phrase("קול: אין מספיק דיבור מתומלל כדי להעריך קצב.","Voice: there is not enough transcribed speech to estimate pace.")
+      : phrase("קול: כ־" + pace + " מילים לדקה בזמן שהמיקרופון הקשיב, כולל הפסקות. נסו לענות פעם נוספת בקצב שנוח לכם.",
+        "Voice: about " + pace + " words per microphone minute, including pauses. Try the answer again at a comfortable pace."));
+    const monitored = audioSegments.reduce((count,segment) => count + segment.length,0);
+    if (monitored >= 30) {
+      const gaps = audioSegments.reduce((count,segment) => count + voice.countQuietGaps(segment),0);
+      observations.push(phrase("אות המיקרופון כלל " + gaps + " קטעים שקטים של כשנייה ומעלה בין קטעים עם קול. רעשי רקע והגדרות המיקרופון משפיעים על המדידה.",
+        "The microphone had " + gaps + " quiet gaps of roughly one second or more between louder sections. Background noise and microphone settings affect this estimate."));
+    }
+    if (poseSamples.length >= 5) {
+      const percent = property => Math.round(100 * poseSamples.filter(sample => sample[property]).length / poseSamples.length);
+      observations.push(phrase("מצלמה: הראש והכתפיים היו ממורכזים בכ־" + percent("centered") + "% מהדגימות התקינות. הכתפיים נראו מאוזנות בתמונה בכ־" + percent("level") + "%. אפשר לכוון מחדש את גובה המצלמה והכיסא.",
+        "Camera: head and shoulders were centered in about " + percent("centered") + "% of usable frames; shoulders appeared level in about " + percent("level") + "%. Try adjusting camera and chair height."));
+    } else if (preview) {
+      observations.push(phrase("מצלמה: לא נאספו מספיק דגימות תקינות לניתוח ישיבה.","Camera: too few usable frames for posture feedback."));
+    }
+    for (const observation of observations) {
+      const item = document.createElement("li");
+      item.textContent = observation;
+      delivery.append(item);
+    }
     const list = get("review-list");
     list.replaceChildren();
     questions.forEach((prompt, i) => {
@@ -196,9 +337,22 @@ if (typeof document !== "undefined") {
     const kind = get("application").value;
     questions = makeQuestions(language, Number(get("format").value), get("role").value, get("job").value,
       {kind, organization:get(kind === "military" ? "purpose" : "company").value});
+    preview = get("practice-mode").value === "preview";
+    if (preview) {
+      const extra = bank[language][kind === "military" ? 1 : (Number(get("format").value) + 1) % 3];
+      questions.push(...extra.filter(prompt => !questions.includes(prompt)));
+    }
+    core = questions.map((_, position) => position);
+    followUpsAdded.clear();
+    spokenWords = 0;
+    listeningSeconds = 0;
+    audioSegments = [];
+    poseSamples = [];
+    get("camera-box").hidden = !preview;
+    cameraStatus.textContent = "";
     answers = questions.map(() => "");
     index = 0;
-    deadline = Date.now() + 300000;
+    deadline = Date.now() + (preview ? 2400000 : 300000);
     clearInterval(timer);
     timer = setInterval(updateClock, 250);
     updateClock();
@@ -206,10 +360,25 @@ if (typeof document !== "undefined") {
   });
   answer.addEventListener("input", () => { answers[index] = answer.value; });
   get("previous").addEventListener("click", () => { index--; renderQuestion(); });
-  get("next").addEventListener("click", () => { index++; renderQuestion(); });
+  get("next").addEventListener("click", () => {
+    const original = core[index];
+    if (preview && original !== null && !followUpsAdded.has(original)) {
+      const prompt = followUp(language,answers[index],original);
+      if (prompt) {
+        followUpsAdded.add(original);
+        questions.splice(index + 1,0,prompt);
+        answers.splice(index + 1,0,"");
+        core.splice(index + 1,0,null);
+      }
+    }
+    index++;
+    renderQuestion();
+  });
   get("finish").addEventListener("click", review);
   get("speak").addEventListener("click", readAloud);
   get("listen").addEventListener("click", listen);
+  get("enable-camera").addEventListener("click", startCamera);
+  get("disable-camera").addEventListener("click", () => { stopCamera(); cameraStatus.textContent = ""; });
   get("stop").addEventListener("click", () => {
     recognition?.stop();
     status.textContent = "";
@@ -238,7 +407,8 @@ if (typeof document !== "undefined") {
   get("download").addEventListener("click", () => {
     const sections = questions.map((prompt, i) => [prompt, answers[i],
       ...answerNotes(answers[i]).map(key => ui[key])].join("\n"));
-    const url = URL.createObjectURL(new Blob([ui.summary + "\n" + get("review-totals").textContent + "\n\n" + sections.join("\n\n")],
+    const delivery = Array.from(get("delivery-review").children).map(item => item.textContent).join("\n");
+    const url = URL.createObjectURL(new Blob([ui.summary + "\n" + get("review-totals").textContent + "\n" + delivery + "\n\n" + sections.join("\n\n")],
       {type:"text/plain;charset=utf-8"}));
     const link = document.createElement("a");
     link.href = url;
