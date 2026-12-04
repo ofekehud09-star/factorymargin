@@ -11,6 +11,14 @@ The product compares actual out-of-pocket costs for two offers over a user-selec
 
 ## Simulations
 
+## Affiliate programs screened
+
+- [Quantum Fiber through CJ](https://public.cj.com/signup/publisher?advertiserId=5240294) lists $50 per installed internet sale. It requires an active CJ publisher account and targets customers in its US service area. Its published rate cannot be applied to Hebrew traffic or assumed to be the effective rate for this site.
+- [Airalo through Impact](https://www.airalo.com/m/resources/airalo-affiliate-program) says joining is free and lists a standard 10% commission, subject to promotional method and successful referral. Travel eSIMs would require a dedicated comparison that accounts for included data, validity and top-ups. A $20 purchase at that standard rate would yield $2 before payment-related adjustments. This is a secondary opportunity, pending a suitable tool and acceptance.
+- The launch pages are public at [BillCheck](https://billcheck-il.netlify.app/). The sitemap and canonical URLs support discovery. Treat impressions, qualified visits and approved transactions as separate milestones.
+
+## Scenario results
+
 The three example quote pairs are synthetic. Run `node scripts/billcheck-scenarios.cjs` from the repository root for the 3-, 12-, and 24-month comparisons and revenue sensitivity. The example internet promo wins over 3 months and loses over 12 and 24.
 
 The first potential revenue channel is a disclosed referral to a suitable internet or mobile provider after a comparison. Start with one market, verify the partner has a no-upfront-cost program and accepts this site, and obtain the owner's approval before signing any agreement or adding a tracking link. A referral relationship and its placement must not change calculation results. No tracking, checkout, placements or revenue claims are active.

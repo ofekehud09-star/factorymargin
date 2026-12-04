@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://billcheck-il.netlify.app/sitemap.xml
