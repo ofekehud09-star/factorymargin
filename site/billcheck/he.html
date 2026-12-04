@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>השוואת המחיר האמיתי של שתי הצעות | BillCheck</title><meta name="description" content="השוו שתי הצעות לאינטרנט, סלולר או מנויים, כולל המחיר אחרי המבצע, ציוד ודמי התקנה.">
+<link rel="alternate" hreflang="en" href="index.html"><link rel="alternate" hreflang="he" href="he.html">
+<link rel="stylesheet" href="billcheck.css"><script src="billcheck.js" defer></script></head>
+<body><a class="skip" href="#calculator">דילוג למחשבון</a>
+<header class="wrap top"><a class="brand" href="he.html"><span aria-hidden="true">▰</span> BillCheck</a><a id="language" class="language" href="index.html" lang="en">English</a></header>
+<main><section class="hero"><div class="wrap"><p class="eyebrow">המחיר האמיתי</p><h1>כמה באמת תשלמו אחרי המבצע?</h1><p>השוו שתי הצעות לאותה תקופה. הכניסו את המחיר אחרי המבצע, את עלות הציוד ואת העמלות שתשלמו בפועל.</p><a class="button" href="#calculator">להשוואת הצעות</a></div></section>
+<section id="calculator" class="wrap work" aria-label="להשוואת הצעות">
+<form id="offers">
+<div class="settings"><label>דוגמאות להשוואה<select id="preset"><option value="0">אינטרנט ביתי</option><option value="1">חבילות סלולר</option><option value="2">מנויים</option></select></label>
+<label>מטבע<select id="currency"><option selected>ILS</option><option>USD</option><option>EUR</option><option>GBP</option><option>CAD</option><option>AUD</option></select></label>
+<label>תקופת השוואה בחודשים<input id="months" type="number" min="1" max="60" step="1" value="12" required></label></div>
+<p class="hint">המחירים בדוגמאות להמחשה. החליפו אותם במחירי ההצעות שלכם.</p>
+<div class="offers"><fieldset class="offer"><legend>הצעה א׳</legend><label for="f00">מחיר חודשי במבצע<input id="f00" type="number" step="0.01" min="0" max="1000000" required value="59"></label>
+<label for="f01">מספר חודשי מבצע<input id="f01" type="number" step="1" min="0" max="60" required value="3"></label>
+<label for="f02">מחיר חודשי אחרי המבצע<input id="f02" type="number" step="0.01" min="0" max="1000000" required value="99"></label>
+<label for="f03">תוספות חודשיות<input id="f03" type="number" step="0.01" min="0" max="1000000" required value="12"></label>
+<label for="f04">תשלום חד־פעמי בהתחלה<input id="f04" type="number" step="0.01" min="0" max="1000000" required value="0"></label>
+<label for="f05">דמי יציאה בסוף התקופה<input id="f05" type="number" step="0.01" min="0" max="1000000" required value="0"></label></fieldset>
+<fieldset class="offer"><legend>הצעה ב׳</legend><label for="f10">מחיר חודשי במבצע<input id="f10" type="number" step="0.01" min="0" max="1000000" required value="85"></label>
+<label for="f11">מספר חודשי מבצע<input id="f11" type="number" step="1" min="0" max="60" required value="0"></label>
+<label for="f12">מחיר חודשי אחרי המבצע<input id="f12" type="number" step="0.01" min="0" max="1000000" required value="85"></label>
+<label for="f13">תוספות חודשיות<input id="f13" type="number" step="0.01" min="0" max="1000000" required value="0"></label>
+<label for="f14">תשלום חד־פעמי בהתחלה<input id="f14" type="number" step="0.01" min="0" max="1000000" required value="49"></label>
+<label for="f15">דמי יציאה בסוף התקופה<input id="f15" type="number" step="0.01" min="0" max="1000000" required value="0"></label></fieldset></div>
+</form>
+<section class="result" aria-labelledby="result-title"><h2 id="result-title">תוצאות ההשוואה</h2><p id="verdict" role="status"></p><div id="totals"></div><div id="chart" role="img" aria-label="עלות מצטברת לפי חודש"></div>
+<details id="breakdown"><summary>פירוט עלויות לפי חודש</summary><table><thead><tr><th scope="col">חודש</th><th scope="col">הצעה א׳</th><th scope="col">הצעה ב׳</th></tr></thead><tbody id="rows"></tbody></table></details>
+<div class="actions"><button id="print" type="button">הדפסה או שמירה כ־PDF</button><button id="csv" type="button">הורדת CSV</button></div></section>
+</section><section class="wrap guide"><h2>מה לבדוק לפני שעוברים</h2><ul><li>בדקו מתי המבצע נגמר ומה יהיה המחיר החודשי בהמשך.</li><li>הוסיפו ציוד, התקנה ותוספות בנפרד. השתמשו באותו מטבע וכללו מסים באופן אחיד.</li><li>הזינו דמי יציאה רק אם הם חלים בסוף התקופה שנבחרה. תנאי זכאות, איכות השירות ושינויי מחיר עתידיים דורשים בדיקה בנפרד.</li></ul><p>העלות הכוללת היא מחיר המבצע כפול חודשי המבצע שנכללו, ועוד המחיר הרגיל בשאר החודשים, התוספות החודשיות, עלות ההקמה ודמי היציאה.</p></section></main>
+<footer class="wrap"><strong>BillCheck</strong><p>החישוב מתבצע בדפדפן. המחשבון לא שולח או שומר את הנתונים שלכם.</p></footer></body></html>

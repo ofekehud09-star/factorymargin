@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Compare the real cost of any offer | BillCheck</title><meta name="description" content="Compare two internet, mobile or subscription offers, including introductory rates, setup fees and equipment.">
+<link rel="alternate" hreflang="en" href="index.html"><link rel="alternate" hreflang="he" href="he.html">
+<link rel="stylesheet" href="billcheck.css"><script src="billcheck.js" defer></script></head>
+<body><a class="skip" href="#calculator">Skip to calculator</a>
+<header class="wrap top"><a class="brand" href="index.html"><span aria-hidden="true">▰</span> BillCheck</a><a id="language" class="language" href="he.html" lang="he">עברית</a></header>
+<main><section class="hero"><div class="wrap"><p class="eyebrow">THE REAL PRICE</p><h1>See what you’ll pay after the promo.</h1><p>Compare two offers over the same period. Include the price jump, the equipment and the fees you’ll actually pay.</p><a class="button" href="#calculator">Compare offers</a></div></section>
+<section id="calculator" class="wrap work" aria-label="Compare offers">
+<form id="offers">
+<div class="settings"><label>Example offers<select id="preset"><option value="0">Home internet</option><option value="1">Mobile plans</option><option value="2">Subscriptions</option></select></label>
+<label>Currency<select id="currency"><option>ILS</option><option selected>USD</option><option>EUR</option><option>GBP</option><option>CAD</option><option>AUD</option></select></label>
+<label>Months to compare<input id="months" type="number" min="1" max="60" step="1" value="12" required></label></div>
+<p class="hint">The examples use illustrative prices. Replace them with your quotes.</p>
+<div class="offers"><fieldset class="offer"><legend>Offer A</legend><label for="f00">Intro price per month<input id="f00" type="number" step="0.01" min="0" max="1000000" required value="59"></label>
+<label for="f01">Intro months<input id="f01" type="number" step="1" min="0" max="60" required value="3"></label>
+<label for="f02">Regular price per month<input id="f02" type="number" step="0.01" min="0" max="1000000" required value="99"></label>
+<label for="f03">Extra fees per month<input id="f03" type="number" step="0.01" min="0" max="1000000" required value="12"></label>
+<label for="f04">Upfront fees<input id="f04" type="number" step="0.01" min="0" max="1000000" required value="0"></label>
+<label for="f05">Exit fees at the end<input id="f05" type="number" step="0.01" min="0" max="1000000" required value="0"></label></fieldset>
+<fieldset class="offer"><legend>Offer B</legend><label for="f10">Intro price per month<input id="f10" type="number" step="0.01" min="0" max="1000000" required value="85"></label>
+<label for="f11">Intro months<input id="f11" type="number" step="1" min="0" max="60" required value="0"></label>
+<label for="f12">Regular price per month<input id="f12" type="number" step="0.01" min="0" max="1000000" required value="85"></label>
+<label for="f13">Extra fees per month<input id="f13" type="number" step="0.01" min="0" max="1000000" required value="0"></label>
+<label for="f14">Upfront fees<input id="f14" type="number" step="0.01" min="0" max="1000000" required value="49"></label>
+<label for="f15">Exit fees at the end<input id="f15" type="number" step="0.01" min="0" max="1000000" required value="0"></label></fieldset></div>
+</form>
+<section class="result" aria-labelledby="result-title"><h2 id="result-title">Your comparison</h2><p id="verdict" role="status"></p><div id="totals"></div><div id="chart" role="img" aria-label="Cumulative cost by month"></div>
+<details id="breakdown"><summary>Show month-by-month costs</summary><table><thead><tr><th scope="col">Month</th><th scope="col">Offer A</th><th scope="col">Offer B</th></tr></thead><tbody id="rows"></tbody></table></details>
+<div class="actions"><button id="print" type="button">Print or save as PDF</button><button id="csv" type="button">Download CSV</button></div></section>
+</section><section class="wrap guide"><h2>Before you switch</h2><ul><li>Check when the promotional price ends and what you’ll pay next.</li><li>Add equipment, setup and other charges separately. Use prices in the same currency and include taxes consistently.</li><li>Enter an exit fee only if it applies when you leave at the end of the selected period. Eligibility, service quality and future price changes need a separate check.</li></ul><p>Total = intro months used × intro rate + remaining months × regular rate + monthly extras × months + upfront fees + exit fees.</p></section></main>
+<footer class="wrap"><strong>BillCheck</strong><p>Runs in your browser. Your numbers are not sent or saved by this calculator.</p></footer></body></html>
