@@ -10,3 +10,7 @@
 @keyframes interviewer-blink{0%,37%,41%,75%,79%,100%{scale:1 1}39%,77%{scale:1 .14}}
 @media(prefers-reduced-motion:reduce){.avatar .eyes{animation:none}}
 .device-check{margin:.75rem 0 1rem;padding:.65rem .8rem;border:1px solid var(--line);border-radius:.55rem}.device-check summary{cursor:pointer;font-weight:700}.device-check [role=status]:empty{display:none}
+.interviewer.portrait{width:100%;height:auto;aspect-ratio:4/3;max-height:340px}.portrait-face{display:block;width:100%;height:100%;background:url("interviewer.webp") 0 12% / 300% 266.667% no-repeat}.avatar[data-state=listening] .portrait-face{background-position:50% 88%}.avatar[data-state=thinking] .portrait-face{background-position:100% 88%}.avatar[data-state=speaking] .portrait-face{animation:photo-speech .63s steps(1,end) infinite}.avatar[data-state=speaking][data-mouth=open] .portrait-face{animation:none;background-position:50% 12%}.avatar[data-state=idle] .portrait-face{animation:photo-blink 6s steps(1,end) infinite}.model-control{margin-bottom:.75rem}.model-control p{margin:.35rem 0}.model-control [role=status]:empty{display:none}
+@keyframes photo-speech{0%,67%,100%{background-position:50% 12%}34%{background-position:100% 12%}83%{background-position:0 12%}}
+@keyframes photo-blink{0%,65%,68%,100%{background-position:0 12%}66%{background-position:0 88%}}
+@media(prefers-reduced-motion:reduce){.avatar[data-state] .portrait-face{animation:none}}

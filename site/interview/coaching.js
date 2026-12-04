@@ -58,6 +58,53 @@ function questionKind(prompt) {
   return "behavioral";
 }
 
-const coaching = {rolePrompts,analyzeAnswer,questionKind};
+function conversationQuestion({language,history,candidates,limit}) {
+  const hebrew = language === "he";
+  const say = (he,en) => hebrew ? he : en;
+  const last = history.at(-1);
+  if (!last || !last.answer.trim() || history.length >= limit - 1) {
+    return candidates.find(question => !history.some(turn => turn.question === question)) || "";
+  }
+  const recent = history.slice(-2).map(turn => turn.question);
+  const answer = last.answer;
+  const used = question => history.some(turn => turn.question === question);
+  const kind = questionKind(last.question);
+  if (kind !== "closing" && !last.followup) {
+    const family = /(?:לא בקשר|אין לי קשר|לא מדבר(?:ת)? עם).{0,22}(?:אבא|אביך|אבי|אמא|אמי|ההורים)|(?:not in touch|not on speaking terms|don.t speak).{0,32}(?:my dad|my father|my mother|my parents)|estranged from.{0,20}(?:father|mother|parents)/iu;
+    if (family.test(answer)) {
+      const question = say("אם נוח לכם לשתף, מה הוביל לריחוק? אפשר גם לבחור דוגמה אחרת שממחישה איך התמודדתם עם קשר מורכב.",
+        "If you are comfortable sharing, what led to the distance? You can also choose another example of navigating a difficult relationship.");
+      if (!used(question)) return question;
+    }
+    const score = analyzeAnswer(answer,last.question,language);
+    const number = answer.match(/\b\d+(?:[.,]\d+)?\s*(?:%|[\p{L}]{2,14})?/u)?.[0].trim();
+    if (number && /%|שעות|ימים|שבוע|לקוחות|hours|days|weeks|customers|percent/iu.test(number)) {
+      const question = say("ציינתם " + number + ". איך מדדתם את הנתון, ומה התרומה האישית שלכם לתוצאה?",
+        "You mentioned " + number + ". How did you measure that figure, and what was your own contribution?");
+      if (!used(question)) return question;
+    }
+    const followups = [];
+    if (score.action && !score.outcome) followups.push(say(
+      "הבנתי מה עשיתם. מה השתנה בעקבות הפעולה, ואיך ידעתם שהיא הצליחה?",
+      "I heard what you did. What changed afterward, and how did you know it worked?"));
+    if (score.wordCount < 24) followups.push(say(
+      "תוכלו לתאר מקרה אחד ספציפי, מה עשיתם בו בעצמכם ומה קרה בסוף?",
+      "Can you walk me through one specific example, what you personally did, and what happened afterward?"));
+    if (kind === "situational") followups.push(say(
+      "איזה ממצא היה גורם לכם לשנות את הצעד הראשון שתיארתם?",
+      "What finding would make you change the first step you just described?"));
+    const next = followups.find(question => !used(question));
+    if (next) return next;
+  }
+  const tokens = new Set(history.map(turn => turn.answer).join(" ").toLowerCase().match(/[\p{L}]{4,}/gu) || []);
+  const remaining = candidates.filter(question => !used(question));
+  const related = remaining.map((question,index) => ({question,index, weight:
+    (question.toLowerCase().match(/[\p{L}]{4,}/gu) || []).filter(token => tokens.has(token)).length
+    - Number(recent.some(previous => previous.slice(0,18) === question.slice(0,18)))}));
+  related.sort((left,right) => right.weight - left.weight || left.index - right.index);
+  return related[0]?.question || "";
+}
+
+const coaching = {rolePrompts,analyzeAnswer,questionKind,conversationQuestion};
 if (typeof module !== "undefined") module.exports = coaching;
 if (typeof window !== "undefined") window.interviewCoaching = coaching;

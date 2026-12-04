@@ -92,17 +92,25 @@ if (typeof document !== "undefined") {
   const deviceStatus = get("device-status");
   const voiceSelect = get("interviewer-voice");
   const synth = window.speechSynthesis;
-  let language, index, questions, answers, core, deadline, timer, recognition, recognitionStarted;
+  let language, index, questions, answers, candidates, context, sessionId = 0, deadline, timer, recognition, recognitionStarted;
   let preview = false, cameraSession, spokenWords = 0, listeningSeconds = 0, poseSamples = [];
   let audioMeter, audioSegments = [];
   let activeUtterance, mouthPulse, activeSpeechStats, responseSpeech = new Map();
-  const followUpsAdded = new Set();
+  let followUpPrompts = new Set();
+  let generator, modelModule, preparingModel = false, localCapture = null, localJob = null;
+  const modelStatus = get("model-status");
+  let advancing = false;
   let checkMic = null, sampleUtterance = null, cameraAccessTimeout;
+  let neuralAudio = null, neuralContext = null, audioVersion = 0;
 
   function refreshVoices() {
     const current = voiceSelect.value;
     const available = voice.rankVoices(synth?.getVoices() || [],get("interview-language").value);
     voiceSelect.replaceChildren(new Option(phrase("בחירה אוטומטית","Automatic"),""));
+    if (get("interview-language").value === "he") {
+      voiceSelect.add(new Option(phrase("נועה · קול עברי מקומי (הורדה ראשונה כ־100MB)",
+        "Noa · on-device Hebrew voice (first download about 100 MB)"),"noa-local"));
+    }
     for (const candidate of available) {
       const label = candidate.name + (candidate.localService ? "" : phrase(" · מקוון"," · online"));
       voiceSelect.add(new Option(label,candidate.voiceURI));
@@ -126,11 +134,81 @@ if (typeof document !== "undefined") {
     return utterance;
   }
 
+  function stopVoicePlayback() {
+    audioVersion++;
+    if (neuralAudio instanceof HTMLAudioElement) neuralAudio.pause();
+    else if (neuralAudio) {
+      try { neuralAudio.stop(); } catch {}
+    }
+    neuralAudio = null;
+  }
+
+  function prefersHebrewVoice(selectedLanguage) {
+    return selectedLanguage === "he" && (!voiceSelect.value || voiceSelect.value === "noa-local");
+  }
+
+  async function playHebrew(text, output, animate, clip = "") {
+    stopVoicePlayback();
+    const version = audioVersion;
+    const rate = Number(get("interviewer-rate").value);
+    const done = () => {
+      if (version !== audioVersion) return;
+      neuralAudio = null;
+      if (animate) avatar.dataset.state = "idle";
+      output.textContent = animate ? "" : phrase("ההשמעה הסתיימה.","Sample finished.");
+    };
+    output.textContent = phrase("מכין קול עברי…","Preparing Hebrew voice…");
+    try {
+      if (clip) {
+        const audio = new Audio(clip);
+        audio.playbackRate = rate;
+        neuralAudio = audio;
+        audio.onended = done;
+        await audio.play();
+      } else {
+        neuralContext ||= new AudioContext();
+        await neuralContext.resume();
+        const {synthesizeHebrew} = await import("./hebrew-tts.mjs");
+        const {pcm,sampleRate} = await synthesizeHebrew(text,rate);
+        if (version !== audioVersion) return;
+        const buffer = neuralContext.createBuffer(1,pcm.length,sampleRate);
+        buffer.copyToChannel(pcm,0);
+        const source = neuralContext.createBufferSource();
+        source.buffer = buffer;
+        source.connect(neuralContext.destination);
+        source.onended = done;
+        neuralAudio = source;
+        source.start();
+      }
+      if (version !== audioVersion) return;
+      if (animate) avatar.dataset.state = "speaking";
+      output.textContent = animate ? "" : phrase("משמיע דוגמה…","Playing a sample…");
+    } catch {
+      if (version !== audioVersion) return;
+      if (animate) avatar.dataset.state = "idle";
+      const fallback = createUtterance(text,"he");
+      if (fallback) {
+        fallback.onstart = () => { if (animate && version === audioVersion) avatar.dataset.state = "speaking"; };
+        fallback.onend = done;
+        fallback.onerror = () => { if (version === audioVersion) output.textContent = messages.unsupported; };
+        synth.speak(fallback);
+      } else output.textContent = phrase("הקול המקומי לא נטען. אפשר לנסות להשמיע שוב או לקרוא את השאלה.",
+        "The local voice could not load. Try playing again or read the question.");
+    }
+  }
+
   function sampleVoice() {
     const selected = get("interview-language").value;
     const text = selected === "he"
       ? "שלום, נעים להכיר. נתחיל בשאלה קצרה על הניסיון שלכם."
       : "Hello, it's nice to meet you. Let's start with a question about your experience.";
+    stopVoicePlayback();
+    synth?.cancel();
+    if (prefersHebrewVoice(selected)) {
+      sampleUtterance = null;
+      void playHebrew(text,deviceStatus,false,"voice-he-sample.mp3");
+      return;
+    }
     const utterance = createUtterance(text,selected);
     if (!utterance) {
       deviceStatus.textContent = messages.unsupported;
@@ -164,6 +242,7 @@ if (typeof document !== "undefined") {
     const controller = new AbortController();
     checkMic = controller;
     sampleUtterance = null;
+    stopVoicePlayback();
     synth?.cancel();
     const button = get("check-mic");
     const originalLabel = button.textContent;
@@ -317,6 +396,7 @@ if (typeof document !== "undefined") {
   }
 
   function stopMedia() {
+    stopVoicePlayback();
     trackListening();
     stopMeter();
     const activeRecognition = recognition;
@@ -332,6 +412,10 @@ if (typeof document !== "undefined") {
   }
 
   function stopTrial() {
+    sessionId++;
+    stopLocalCapture(true);
+    advancing = false;
+    get("next").disabled = false;
     clearInterval(timer);
     stopMedia();
     stopCamera();
@@ -340,6 +424,13 @@ if (typeof document !== "undefined") {
   function readAloud() {
     stopMedia();
     status.textContent = "";
+    if (prefersHebrewVoice(language)) {
+      const questionText = questions[index];
+      const clip = questionText === bank.he[0][0] ? "voice-he-opening.mp3"
+        : questionText.startsWith("אם נוח לכם לשתף, מה הוביל לריחוק?") ? "voice-he-family.mp3" : "";
+      void playHebrew(questionText,status,true,clip);
+      return;
+    }
     const utterance = createUtterance(questions[index],language);
     if (!utterance) {
       status.textContent = messages.unsupported;
@@ -432,6 +523,80 @@ if (typeof document !== "undefined") {
     }
   }
 
+  function stopLocalCapture(discard = false) {
+    const capture = localCapture;
+    if (!capture) return;
+    localCapture = null;
+    clearTimeout(capture.timeout);
+    capture.discard = discard;
+    if (capture.recorder?.state === "recording") capture.recorder.stop();
+    else capture.stream?.getTracks().forEach(track => track.stop());
+    get("listen").hidden = false;
+    get("stop").hidden = true;
+    get("local-listen").disabled = false;
+    avatar.dataset.state = "thinking";
+  }
+
+  async function recordLocally() {
+    if (localCapture || localJob || !navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) return;
+    stopMedia();
+    const capture = {run:sessionId,position:index,chunks:[]};
+    localCapture = capture;
+    get("local-listen").disabled = true;
+    get("stop").hidden = false;
+    get("listen").hidden = true;
+    status.textContent = phrase("ממתין לגישה למיקרופון…","Waiting for microphone access…");
+    capture.timeout = setTimeout(() => {
+      if (localCapture === capture) {
+        stopLocalCapture(true);
+        status.textContent = phrase("לא התקבל אישור למיקרופון.","Microphone permission was not received.");
+      }
+    },15000);
+    try {
+      capture.stream = await navigator.mediaDevices.getUserMedia({audio:true,video:false});
+      clearTimeout(capture.timeout);
+      if (localCapture !== capture) {
+        capture.stream.getTracks().forEach(track => track.stop());
+        return;
+      }
+      const recorder = new MediaRecorder(capture.stream);
+      capture.recorder = recorder;
+      recorder.ondataavailable = event => { if (event.data.size) capture.chunks.push(event.data); };
+      recorder.onstop = () => {
+        capture.stream.getTracks().forEach(track => track.stop());
+        if (capture.discard || !capture.chunks.length || sessionId !== capture.run) return;
+        status.textContent = phrase("מתמלל במכשיר. בפעם הראשונה המודל יורד…","Transcribing on this device. The model downloads on first use…");
+        const task = (async () => {
+          try {
+            const {transcribeLocally} = await import("./local-speech.mjs");
+            const blob = new Blob(capture.chunks,{type:recorder.mimeType});
+            const text = await transcribeLocally(blob,language);
+            if (sessionId !== capture.run || index !== capture.position) return;
+            answers[index] = [answer.value.trim(),text].filter(Boolean).join(" ").slice(0,answer.maxLength);
+            answer.value = answers[index];
+            status.textContent = text ? phrase("התמלול נוסף לתשובה.","Transcript added to your answer.")
+              : phrase("לא נמצא דיבור ברור בהקלטה.","No clear speech was found in the recording.");
+          } catch {
+            if (sessionId === capture.run) status.textContent = phrase(
+              "התמלול המקומי לא הסתיים. אפשר להשתמש במיקרופון של הדפדפן או להקליד.",
+              "Local transcription did not finish. Use browser dictation or type your answer.");
+          }
+        })();
+        localJob = task;
+        task.finally(() => { if (localJob === task) localJob = null; });
+      };
+      capture.timeout = setTimeout(() => { if (localCapture === capture) stopLocalCapture(); },90000);
+      recorder.start(1000);
+      avatar.dataset.state = "listening";
+      status.textContent = phrase("מקליט לתמלול מקומי. לחצו עצירה כשתסיימו.","Recording for local transcription. Select Stop when finished.");
+    } catch {
+      if (localCapture === capture) {
+        stopLocalCapture(true);
+        status.textContent = phrase("המיקרופון אינו זמין לתמלול מקומי.","The microphone is unavailable for local transcription.");
+      }
+    }
+  }
+
   function updateClock() {
     if (!voice.secondsRemaining(deadline, Date.now())) review();
   }
@@ -447,9 +612,9 @@ if (typeof document !== "undefined") {
     question.dir = language === "he" ? "rtl" : "ltr";
     answer.lang = language;
     answer.value = answers[index];
-    get("progress").textContent = ui.question + " " + (index + 1) + " / " + questions.length;
+    get("progress").textContent = ui.question + " " + (index + 1);
     get("previous").disabled = index === 0;
-    get("next").hidden = index === questions.length - 1;
+    get("next").hidden = index >= (preview ? 14 : 4);
     show("interview");
     question.focus();
     readAloud();
@@ -562,14 +727,20 @@ if (typeof document !== "undefined") {
     language = get("interview-language").value;
     const kind = get("application").value;
     preview = get("practice-mode").value === "preview";
-    questions = makeQuestions(language, Number(get("format").value), get("role").value, get("job").value,
+    const role = get("role").value;
+    const job = get("job").value;
+    const organization = get(kind === "military" ? "purpose" : "company").value;
+    context = {kind,role,job,organization};
+    sessionId++;
+    candidates = makeQuestions(language, Number(get("format").value), role, job,
       {kind, expanded:preview, organization:get(kind === "military" ? "purpose" : "company").value});
     if (preview) {
       const extra = bank[language][kind === "military" ? 1 : (Number(get("format").value) + 1) % 3];
-      questions.push(...extra.filter(prompt => !questions.includes(prompt)));
+      candidates.push(...extra.filter(prompt => !candidates.includes(prompt)));
     }
-    core = questions.map((_, position) => position);
-    followUpsAdded.clear();
+    const introduction = candidates.shift();
+    questions = [introduction];
+    followUpPrompts = new Set();
     spokenWords = 0;
     listeningSeconds = 0;
     audioSegments = [];
@@ -577,7 +748,7 @@ if (typeof document !== "undefined") {
     poseSamples = [];
     get("camera-box").hidden = !preview;
     cameraStatus.textContent = "";
-    answers = questions.map(() => "");
+    answers = [""];
     index = 0;
     deadline = Date.now() + (preview ? 2400000 : 300000);
     clearInterval(timer);
@@ -586,27 +757,98 @@ if (typeof document !== "undefined") {
     renderQuestion();
   });
   answer.addEventListener("input", () => { answers[index] = answer.value; });
-  get("previous").addEventListener("click", () => { index--; renderQuestion(); });
-  get("next").addEventListener("click", () => {
-    const original = core[index];
-    if (preview && original !== null && !followUpsAdded.has(original)) {
-      const prompt = followUp(language,answers[index],original,questions[index]);
-      if (prompt) {
-        followUpsAdded.add(original);
-        questions.splice(index + 1,0,prompt);
-        answers.splice(index + 1,0,"");
-        core.splice(index + 1,0,null);
-      }
-    }
-    index++;
+  get("previous").addEventListener("click", () => {
+    if (advancing || index === 0) return;
+    index--;
     renderQuestion();
   });
+  async function finishListening() {
+    const active = recognition;
+    if (!active) return;
+    await new Promise(resolve => {
+      const timeout = setTimeout(resolve,650);
+      active.addEventListener("end",() => { clearTimeout(timeout); resolve(); },{once:true});
+      try { active.stop(); } catch { clearTimeout(timeout); resolve(); }
+    });
+    stopMedia();
+  }
+  async function nextQuestion() {
+    if (advancing) return;
+    if (localCapture || localJob) {
+      status.textContent = phrase("עצרו את ההקלטה והמתינו לתמלול לפני המעבר.","Stop recording and wait for transcription before continuing.");
+      return;
+    }
+    const run = sessionId;
+    advancing = true;
+    get("next").disabled = true;
+    try {
+      await finishListening();
+      if (run !== sessionId) return;
+      if (index + 1 < questions.length) {
+        index++;
+        renderQuestion();
+        return;
+      }
+      const history = questions.map((question,position) => ({
+        question,answer:answers[position],followup:followUpPrompts.has(question),
+      }));
+      const options = {language,history,candidates,limit:preview ? 15 : 5,...context};
+      const fallback = coach.conversationQuestion(options);
+      if (!fallback) { review(); return; }
+      let prompt = fallback;
+      const nextIsFollowUp = !candidates.includes(fallback);
+      if (generator && nextIsFollowUp && !/ריחוק|led to the distance/.test(fallback)) {
+        avatar.dataset.state = "thinking";
+        modelStatus.textContent = phrase("מכין שאלת המשך…","Drafting a follow-up…");
+        try {
+          prompt = await modelModule.generateQuestion(generator,options) || fallback;
+        } catch {
+          prompt = fallback;
+        }
+        if (run !== sessionId) return;
+        modelStatus.textContent = "";
+      }
+      if (nextIsFollowUp) followUpPrompts.add(prompt);
+      questions.push(prompt);
+      answers.push("");
+      index++;
+      renderQuestion();
+    } finally {
+      if (run === sessionId) {
+        advancing = false;
+        get("next").disabled = false;
+      }
+    }
+  }
+  async function enableModel() {
+    if (preparingModel || generator) return;
+    preparingModel = true;
+    get("enable-interview-model").disabled = true;
+    modelStatus.textContent = phrase("מוריד ומכין מודל מקומי. אפשר להמשיך בינתיים.","Downloading and preparing the local model. You can continue meanwhile.");
+    try {
+      modelModule = await import("./dialogue.mjs");
+      generator = await modelModule.prepareInterviewer();
+      modelStatus.textContent = phrase("מודל השיחה המקומי מוכן.","Local conversation model is ready.");
+    } catch {
+      modelStatus.textContent = phrase("טעינת מודל ה־AI נכשלה. השאלות המותאמות המובנות עדיין פועלות.","The AI model could not load. Built-in adaptive questions still work.");
+      get("enable-interview-model").disabled = false;
+    } finally {
+      preparingModel = false;
+    }
+  }
+  get("next").addEventListener("click",nextQuestion);
+  get("enable-interview-model").addEventListener("click",enableModel);
   get("finish").addEventListener("click", review);
   get("speak").addEventListener("click", readAloud);
   get("listen").addEventListener("click", listen);
+  get("local-listen").addEventListener("click",recordLocally);
   get("enable-camera").addEventListener("click", startCamera);
   get("disable-camera").addEventListener("click", () => { stopCamera(); cameraStatus.textContent = ""; });
   get("stop").addEventListener("click", () => {
+    if (localCapture) {
+      stopLocalCapture();
+      return;
+    }
     recognition?.stop();
     status.textContent = "";
   });

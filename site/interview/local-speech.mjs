@@ -1,0 +1,34 @@
+let loading;
+const sampleRate = 16000;
+
+async function getTranscriber() {
+  if (!loading) {
+    loading = (async () => {
+      const {pipeline,env} = await import("https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2");
+      env.allowLocalModels = false;
+      return pipeline("automatic-speech-recognition","Xenova/whisper-tiny",{device:"wasm",dtype:"q8"});
+    })().catch(error => { loading = undefined; throw error; });
+  }
+  return loading;
+}
+
+export async function transcribeLocally(blob, language) {
+  const context = new AudioContext();
+  try {
+    const decoded = await context.decodeAudioData(await blob.arrayBuffer());
+    const frames = Math.max(1,Math.ceil(decoded.duration * sampleRate));
+    const offline = new OfflineAudioContext(1,frames,sampleRate);
+    const source = offline.createBufferSource();
+    source.buffer = decoded;
+    source.connect(offline.destination);
+    source.start();
+    const rendered = await offline.startRendering();
+    const transcribe = await getTranscriber();
+    const result = await transcribe(rendered.getChannelData(0),{
+      language:language === "he" ? "hebrew" : "english",task:"transcribe",chunk_length_s:20,stride_length_s:3,
+    });
+    return result.text.trim();
+  } finally {
+    await context.close();
+  }
+}
