@@ -101,7 +101,7 @@ if (typeof document !== "undefined") {
   const modelStatus = get("model-status");
   let advancing = false;
   let checkMic = null, sampleUtterance = null, cameraAccessTimeout;
-  let neuralAudio = null, neuralContext = null, audioVersion = 0;
+  let neuralAudio = null, objectAudioUrl = "", audioVersion = 0;
 
   function refreshVoices() {
     const current = voiceSelect.value;
@@ -137,10 +137,11 @@ if (typeof document !== "undefined") {
   function stopVoicePlayback() {
     audioVersion++;
     if (neuralAudio instanceof HTMLAudioElement) neuralAudio.pause();
-    else if (neuralAudio) {
-      try { neuralAudio.stop(); } catch {}
-    }
     neuralAudio = null;
+    if (objectAudioUrl) {
+      URL.revokeObjectURL(objectAudioUrl);
+      objectAudioUrl = "";
+    }
   }
 
   function prefersHebrewVoice(selectedLanguage) {
@@ -153,33 +154,30 @@ if (typeof document !== "undefined") {
     const rate = Number(get("interviewer-rate").value);
     const done = () => {
       if (version !== audioVersion) return;
-      neuralAudio = null;
+      stopVoicePlayback();
       if (animate) avatar.dataset.state = "idle";
       output.textContent = animate ? "" : phrase("ההשמעה הסתיימה.","Sample finished.");
     };
     output.textContent = phrase("מכין קול עברי…","Preparing Hebrew voice…");
+    let deadline;
     try {
+      let audio;
       if (clip) {
-        const audio = new Audio(clip);
+        audio = new Audio(clip);
         audio.playbackRate = rate;
-        neuralAudio = audio;
-        audio.onended = done;
-        await audio.play();
       } else {
-        neuralContext ||= new AudioContext();
-        await neuralContext.resume();
-        const {synthesizeHebrew} = await import("./hebrew-tts.mjs");
-        const {pcm,sampleRate} = await synthesizeHebrew(text,rate);
+        const {synthesizeHebrew,wavAudio} = await import("./hebrew-tts.mjs");
+        const {pcm,sampleRate} = await Promise.race([
+          synthesizeHebrew(text,rate),
+          new Promise((_,reject) => { deadline = setTimeout(() => reject(new Error("Speech loading timeout")),75000); }),
+        ]);
         if (version !== audioVersion) return;
-        const buffer = neuralContext.createBuffer(1,pcm.length,sampleRate);
-        buffer.copyToChannel(pcm,0);
-        const source = neuralContext.createBufferSource();
-        source.buffer = buffer;
-        source.connect(neuralContext.destination);
-        source.onended = done;
-        neuralAudio = source;
-        source.start();
+        objectAudioUrl = URL.createObjectURL(wavAudio(pcm,sampleRate));
+        audio = new Audio(objectAudioUrl);
       }
+      neuralAudio = audio;
+      audio.onended = done;
+      await audio.play();
       if (version !== audioVersion) return;
       if (animate) avatar.dataset.state = "speaking";
       output.textContent = animate ? "" : phrase("משמיע דוגמה…","Playing a sample…");
@@ -194,6 +192,8 @@ if (typeof document !== "undefined") {
         synth.speak(fallback);
       } else output.textContent = phrase("הקול המקומי לא נטען. אפשר לנסות להשמיע שוב או לקרוא את השאלה.",
         "The local voice could not load. Try playing again or read the question.");
+    } finally {
+      clearTimeout(deadline);
     }
   }
 
@@ -570,11 +570,11 @@ if (typeof document !== "undefined") {
           try {
             const {transcribeLocally} = await import("./local-speech.mjs");
             const blob = new Blob(capture.chunks,{type:recorder.mimeType});
-            const text = await transcribeLocally(blob,language);
+            const text = await bounded(transcribeLocally(blob,language),90000);
             if (sessionId !== capture.run || index !== capture.position) return;
             answers[index] = [answer.value.trim(),text].filter(Boolean).join(" ").slice(0,answer.maxLength);
             answer.value = answers[index];
-            status.textContent = text ? phrase("התמלול נוסף לתשובה.","Transcript added to your answer.")
+            status.textContent = text ? phrase("התמלול נוסף לתשובה. בדקו שמות ופרטים לפני שממשיכים.","Transcript added. Check names and details before continuing.")
               : phrase("לא נמצא דיבור ברור בהקלטה.","No clear speech was found in the recording.");
           } catch {
             if (sessionId === capture.run) status.textContent = phrase(
@@ -603,6 +603,17 @@ if (typeof document !== "undefined") {
 
   function show(id) {
     for (const panel of ["setup","interview","review"]) get(panel).hidden = panel !== id;
+  }
+
+  async function bounded(operation, milliseconds) {
+    let limit;
+    try {
+      return await Promise.race([operation,new Promise((_,reject) => {
+        limit = setTimeout(() => reject(new Error("Operation timed out")),milliseconds);
+      })]);
+    } finally {
+      clearTimeout(limit);
+    }
   }
 
   function renderQuestion() {
@@ -801,7 +812,7 @@ if (typeof document !== "undefined") {
         avatar.dataset.state = "thinking";
         modelStatus.textContent = phrase("מכין שאלת המשך…","Drafting a follow-up…");
         try {
-          prompt = await modelModule.generateQuestion(generator,options) || fallback;
+          prompt = await bounded(modelModule.generateQuestion(generator,options),12000) || fallback;
         } catch {
           prompt = fallback;
         }
@@ -827,7 +838,10 @@ if (typeof document !== "undefined") {
     modelStatus.textContent = phrase("מוריד ומכין מודל מקומי. אפשר להמשיך בינתיים.","Downloading and preparing the local model. You can continue meanwhile.");
     try {
       modelModule = await import("./dialogue.mjs");
-      generator = await modelModule.prepareInterviewer();
+      generator = await bounded(modelModule.prepareInterviewer((file,percent) => {
+        if (preparingModel && file.endsWith(".onnx_data")) modelStatus.textContent =
+          phrase("הורדת מודל השיחה: ","Downloading conversation model: ") + percent + "%";
+      }),180000);
       modelStatus.textContent = phrase("מודל השיחה המקומי מוכן.","Local conversation model is ready.");
     } catch {
       modelStatus.textContent = phrase("טעינת מודל ה־AI נכשלה. השאלות המותאמות המובנות עדיין פועלות.","The AI model could not load. Built-in adaptive questions still work.");

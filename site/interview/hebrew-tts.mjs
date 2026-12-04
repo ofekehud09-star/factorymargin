@@ -55,9 +55,57 @@ export function piperIds(ipa, map) {
   return [...values,...map["$"]];
 }
 
+const digits = ["אפס","אחת","שתיים","שלוש","ארבע","חמש","שש","שבע","שמונה","תשע","עשר"];
+const tens = ["","","עשרים","שלושים","ארבעים","חמישים","שישים","שבעים","שמונים","תשעים"];
+const hundreds = ["","מאה","מאתיים","שלוש מאות","ארבע מאות","חמש מאות","שש מאות","שבע מאות","שמונה מאות","תשע מאות"];
+const latinNames = ["איי","בי","סי","די","אי","אף","ג׳י","אייץ׳","איי","ג׳יי","קיי","אל","אם","אן","או","פי","קיו","אר","אס","טי","יו","וי","דאבליו","אקס","וואי","זד"];
+
+function spokenNumber(token) {
+  const [whole,decimal] = token.split(".");
+  const value = Number(whole);
+  const perDigit = digitsText => Array.from(digitsText,digit => digits[Number(digit)]).join(" ");
+  let result;
+  if (value > 999 || (whole.length > 1 && whole.startsWith("0"))) result = perDigit(whole);
+  else if (value <= 10) result = digits[value];
+  else if (value < 20) result = digits[value - 10] + " עשרה";
+  else if (value < 100) result = tens[Math.floor(value / 10)] + (value % 10 ? " ו" + digits[value % 10] : "");
+  else result = hundreds[Math.floor(value / 100)] + (value % 100 ? " ו" + spokenNumber(String(value % 100)) : "");
+  return result + (decimal ? " נקודה " + perDigit(decimal) : "");
+}
+
+export function normalizeHebrewSpeech(text) {
+  return text.slice(0,300).replace(/\d+(?:\.\d+)?/g,spokenNumber)
+    .replace(/%/g," אחוז")
+    .replace(/[A-Za-z]+/g,word => Array.from(word.toUpperCase(),letter => latinNames[letter.charCodeAt(0) - 65]).join(" "))
+    .replace(/[׳’]/g,"'").replace(/״/g,'"').normalize("NFD");
+}
+
+export function wavAudio(pcm,sampleRate) {
+  const bytes = new ArrayBuffer(44 + pcm.length * 2);
+  const view = new DataView(bytes);
+  function tag(offset,value) {
+    for (let i = 0; i < value.length; i++) view.setUint8(offset + i,value.charCodeAt(i));
+  }
+  tag(0,"RIFF");
+  view.setUint32(4,bytes.byteLength - 8,true);
+  tag(8,"WAVEfmt ");
+  view.setUint32(16,16,true);
+  view.setUint16(20,1,true);
+  view.setUint16(22,1,true);
+  view.setUint32(24,sampleRate,true);
+  view.setUint32(28,sampleRate * 2,true);
+  view.setUint16(32,2,true);
+  view.setUint16(34,16,true);
+  tag(36,"data");
+  view.setUint32(40,pcm.length * 2,true);
+  pcm.forEach((sample,index) => view.setInt16(44 + index * 2,
+    Math.round(Math.max(-1,Math.min(1,sample)) * 32767),true));
+  return new Blob([bytes],{type:"audio/wav"});
+}
+
 export async function synthesizeHebrew(text, rate = 1) {
   const {ort,metadata,config,g2p,piper} = await getEngine();
-  const normalized = text.slice(0,300).replace(/[׳’]/g,"'").replace(/״/g,'"').normalize("NFD");
+  const normalized = normalizeHebrewSpeech(text);
   const characters = Array.from(normalized);
   const tokens = [metadata.cls_token_id,...characters.map(char => metadata.vocab[char] ?? metadata.vocab["[UNK]"] ?? 0),metadata.sep_token_id];
   const outputs = await g2p.run({
