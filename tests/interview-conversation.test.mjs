@@ -4,6 +4,8 @@ import {candidateReply,endOfTurn,lipMovement,reactionFor,spokenCommand,trimTurn}
 import {mouthTrack} from "../site/interview/hebrew-tts.mjs";
 import {wordReport} from "../site/interview/word-report.mjs";
 import {resampleVoice} from "../site/interview/local-speech.mjs";
+import {exposeDurations,phonemeFrames} from "../site/interview/piper-timing.mjs";
+import {speechPhrases} from "../site/interview/speech-phrases.mjs";
 
 test("a natural pause preserves a turn while sustained quiet after speech ends it", () => {
   const detect = endOfTurn();
@@ -80,6 +82,27 @@ test("mouth cues follow their audio timeline and close during silence", () => {
   assert.equal(frame(0.24),"round");
   assert.equal(frame(0.30),"teeth");
   assert.equal(frame(0.33),"closed");
+});
+
+test("Piper duration output maps the actual long vowel and final lip closure to their times", () => {
+  const map = {"^":[1],"_":[0],"$":[2],a:[4],m:[5]};
+  const timings = phonemeFrames("am",map,[1,1,12,1,5,1,1]);
+  const audio = new Float32Array(2200).fill(0.2);
+  const poses = mouthTrack(audio,1000,"am",timings);
+  assert.equal(poses(0.6),"open");
+  assert.equal(poses(1.6),"closed");
+  assert.equal(phonemeFrames("am",map,[1]).length,0);
+  const graph = exposeDurations(Uint8Array.of(8,8,58,2,8,1).buffer);
+  assert.equal(graph[2],58);
+  assert.ok(new TextDecoder().decode(graph).includes("/Ceil_output_0"));
+});
+
+test("voice synthesis can start with the first natural clause of an unseen answer", () => {
+  const full = "לפי תיאור המשרה שהזנתם, ניהול מוצר כולל עבודה עם לקוחות ועם אנשים מהצוות. איך הייתם מתחילים?";
+  const parts = speechPhrases(full);
+  assert.equal(parts[0],"לפי תיאור המשרה שהזנתם,");
+  assert.equal(parts.join(" "),full);
+  assert.deepEqual(speechPhrases("ספרו על עצמכם."),["ספרו על עצמכם."]);
 });
 
 test("automatic microphone audio is downsampled across packet boundaries", () => {

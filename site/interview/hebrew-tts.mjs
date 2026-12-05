@@ -1,8 +1,9 @@
 // Hebrew phonemization follows the CC BY 4.0 ReNikud decoding method.
 // Voice weights: thewh1teagle/piper-he-noa (CC BY 4.0).
+import {durationOutput,exposeDurations,phonemeFrames} from "./piper-timing.mjs";
 const runtimeUrl = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/";
 const renikudUrl = "https://huggingface.co/thewh1teagle/renikud/resolve/main/model.onnx";
-const piperUrl = "https://huggingface.co/thewh1teagle/piper-he-noa/resolve/main/he_IL-noa-medium.onnx";
+const piperUrl = "https://huggingface.co/thewh1teagle/piper-he-noa/resolve/23f8e06909e9a1e562a50f99df63e3785451379a/he_IL-noa-medium.onnx";
 let engine;
 
 async function fetchFile(url, kind) {
@@ -23,8 +24,10 @@ function getEngine() {
       ]);
       ort.env.wasm.wasmPaths = runtimeUrl;
       ort.env.wasm.numThreads = 1;
-      const [g2p,piper] = await Promise.all([g2pFile,voiceFile].map(file =>
-        ort.InferenceSession.create(new Uint8Array(file),{executionProviders:["wasm"]})));
+      const open = file => ort.InferenceSession.create(file,{executionProviders:["wasm"]});
+      const openVoice = () => Promise.resolve().then(() => open(exposeDurations(voiceFile)))
+        .catch(() => open(new Uint8Array(voiceFile)));
+      const [g2p,piper] = await Promise.all([open(new Uint8Array(g2pFile)),openVoice()]);
       return {ort,metadata,config,g2p,piper};
     })().catch(error => { engine = undefined; throw error; });
   }
@@ -148,14 +151,22 @@ export async function synthesizeHebrew(text, rate = 1) {
   const synthesis = await piper.run({
     input:int64(ort,ids,[1,ids.length]),
     input_lengths:int64(ort,[ids.length],[1]),
-    scales:new ort.Tensor("float32",Float32Array.from([0.55,1 / rate,0.7]),[3]),
+    scales:new ort.Tensor("float32",Float32Array.from([0.55,1 / rate,0.62]),[3]),
     sid:int64(ort,[config.speaker_id_map.noa],[1]),
   });
   const pcm = synthesis.output.data;
-  return {pcm:Float32Array.from(pcm),sampleRate:config.audio.sample_rate,ipa};
+  const timing = phonemeFrames(ipa,config.phoneme_id_map,synthesis[durationOutput]?.data);
+  return {pcm:Float32Array.from(pcm),sampleRate:config.audio.sample_rate,ipa,timing};
 }
 
-export function mouthTrack(pcm,sampleRate,ipa) {
+function poseFor(phone) {
+  if (!/[\p{L}]/u.test(phone) || /[pmb]/u.test(phone)) return "closed";
+  if (/[uow]/u.test(phone)) return "round";
+  if (/[fv]/u.test(phone)) return "teeth";
+  return "open";
+}
+
+export function mouthTrack(pcm,sampleRate,ipa,timing = []) {
   const step = 0.035;
   const samples = Math.round(sampleRate * step);
   const levels = [];
@@ -166,11 +177,15 @@ export function mouthTrack(pcm,sampleRate,ipa) {
   }
   const gate = Math.max(0.008,Math.max(...levels) * 0.09);
   const peak = Math.max(gate * 3,levels.slice().sort((left,right) => left - right)[Math.floor(levels.length * 0.86)] || 0);
-  const phones = Array.from(ipa).filter(char => /[\p{L}]/u.test(char)).map(char => {
-    if (/[pmb]/u.test(char)) return ["closed",0.65];
-    if (/[uow]/u.test(char)) return ["round",1.45];
-    if (/[fv]/u.test(char)) return ["teeth",0.85];
-    return ["open",/[aei]/u.test(char) ? 1.45 : 0.85];
+  const phones = Array.from(ipa).filter(char => /[\p{L}]/u.test(char)).map(char => [
+    poseFor(char), /[uowaei]/u.test(char) ? 1.45 : /[pmb]/u.test(char) ? 0.65 : 0.85,
+  ]);
+  const duration = pcm.length / sampleRate;
+  const totalFrames = timing.reduce((sum,[,frames]) => sum + frames,0);
+  let end = 0;
+  const cues = timing.map(([phone,frames],i) => {
+    end += frames;
+    return [phone ? poseFor(phone) : poseFor(timing[i - 1]?.[0] || ""),end / totalFrames * duration];
   });
   const audible = levels.map((level,i) => level > gate ||
     (levels[i - 1] > gate && levels[i + 1] > gate));
@@ -184,7 +199,8 @@ export function mouthTrack(pcm,sampleRate,ipa) {
     while (boundary < target && pointer + 1 < phones.length) boundary += phones[++pointer][1];
     return phones[pointer]?.[0] || "open";
   });
-  const shapeAt = time => frames[Math.floor(time / step)] || "closed";
+  const shapeAt = time => (cues.length ? cues.find(([,finish]) => time + 0.018 < finish)?.[0]
+    : frames[Math.floor(time / step)]) || "closed";
   shapeAt.strengthAt = time => {
     const index = Math.floor(time / step);
     const level = levels[index] || 0;

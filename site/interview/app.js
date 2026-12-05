@@ -103,6 +103,7 @@ if (typeof document !== "undefined") {
   let advancing = false;
   let checkMic = null, sampleUtterance = null, cameraAccessTimeout;
   let neuralAudio = null, objectAudioUrl = "", audioVersion = 0;
+  let cancelHebrewPlayback;
   let automatic = false, voiceSession, motionFrame, recordAll = null, savedRecording = null;
   let interviewer = "noa";
   const conversation = import("./conversation.mjs?v=20261206-social");
@@ -110,6 +111,8 @@ if (typeof document !== "undefined") {
   const reusablePlayer = new Audio();
   let lastLipMotion = -Infinity;
   const voiceCatalogs = new Map(), voiceAudio = new Map();
+  const synthesizedPhrases = new Map();
+  const speechPhrases = import("./speech-phrases.mjs");
   let transcriptWarm;
   let previousAside = "";
 
@@ -219,6 +222,8 @@ if (typeof document !== "undefined") {
 
   function stopVoicePlayback() {
     audioVersion++;
+    cancelHebrewPlayback?.();
+    cancelHebrewPlayback = undefined;
     cancelAnimationFrame(motionFrame);
     delete avatar.dataset.mouth;
     delete avatar.dataset.waveform;
@@ -243,115 +248,108 @@ if (typeof document !== "undefined") {
     return reusablePlayer;
   }
 
-  async function playHebrew(text, output, animate, clip = "", onDone = () => {}) {
+
+  function makeHebrewPart(text) {
+    if (!synthesizedPhrases.has(text)) {
+      const task = speech.then(({speechTask}) => speechTask("voice","voice",{text,rate:1}))
+        .catch(async () => (await import("./hebrew-tts.mjs")).synthesizeHebrew(text,1))
+        .catch(error => { synthesizedPhrases.delete(text); throw error; });
+      if (synthesizedPhrases.size >= 12) synthesizedPhrases.delete(synthesizedPhrases.keys().next().value);
+      synthesizedPhrases.set(text,task);
+    }
+    return synthesizedPhrases.get(text);
+  }
+
+  function animateHebrew(audio,shapeAt,pitch,version) {
+    cancelAnimationFrame(motionFrame);
+    avatar.dataset.state = "speaking";
+    avatar.dataset.waveform = "true";
+    const weights = {open:0,round:0,teeth:0};
+    let last = performance.now();
+    const frame = now => {
+      if (version !== audioVersion) return;
+      const smoothing = 1 - Math.exp(-Math.max(1,now - last) / 26);
+      last = now;
+      const moment = audio.currentTime * pitch;
+      const shape = shapeAt(moment);
+      const strength = shape === "closed" ? 0 : shapeAt.strengthAt(moment);
+      for (const layer of Object.keys(weights)) {
+        weights[layer] += ((layer === shape ? strength : 0) - weights[layer]) * smoothing;
+        avatar.style.setProperty("--viseme-" + layer,weights[layer].toFixed(2));
+      }
+      if (avatar.dataset.mouth !== shape) avatar.dataset.mouth = shape;
+      motionFrame = requestAnimationFrame(frame);
+    };
+    motionFrame = requestAnimationFrame(frame);
+  }
+
+  async function playHebrew(text, output, animate, onDone = () => {}) {
     stopVoicePlayback();
     const version = audioVersion;
     const rate = Number(get("interviewer-rate").value);
-    const done = () => {
+    const pitch = interviewer === "amir" ? 0.83 : 1;
+    output.textContent = phrase("מכין קול עברי…","Preparing Hebrew voice…");
+    if (animate) avatar.dataset.state = "thinking";
+    try {
+      const [{wavAudio,mouthTrack},{speechPhrases},catalog] = await Promise.all([
+        import("./hebrew-tts.mjs"),speechPhrases,loadVoiceCatalog("consistent-he"),
+      ]);
+      if (version !== audioVersion) return;
+      const recorded = catalog[text];
+      let parts = speechPhrases(text);
+      let cached;
+      if (recorded) {
+        const decoded = await loadVoiceAudio("consistent-he").catch(() => null);
+        if (decoded) {
+          const [start,duration,ipa,timing] = recorded;
+          const sampleRate = decoded.sampleRate;
+          cached = {pcm:decoded.getChannelData(0).subarray(Math.round(start * sampleRate),Math.round((start + duration) * sampleRate)),
+            sampleRate,ipa,timing};
+          parts = [text];
+        }
+      }
+      let pending = cached ? Promise.resolve(cached) : makeHebrewPart(parts[0]);
+      for (let position = 0; position < parts.length; position++) {
+        const {pcm,sampleRate,ipa,timing} = await bounded(pending,32000);
+        if (version !== audioVersion) return;
+        if (position + 1 < parts.length) {
+          pending = makeHebrewPart(parts[position + 1]);
+          pending.catch(() => {});
+        }
+        const shapeAt = mouthTrack(pcm,sampleRate,ipa,timing);
+        objectAudioUrl = URL.createObjectURL(wavAudio(pcm,Math.round(sampleRate * pitch)));
+        const audio = setVoiceSource(objectAudioUrl,rate / pitch);
+        neuralAudio = audio;
+        const finished = new Promise((resolve,reject) => {
+          cancelHebrewPlayback = resolve;
+          audio.onended = resolve;
+          audio.onerror = () => reject(new Error("Audio playback failed"));
+          audio.play().then(() => {
+            if (version !== audioVersion) return;
+            if (animate) animateHebrew(audio,shapeAt,pitch,version);
+            output.textContent = animate ? "" : phrase("משמיע דוגמה…","Playing a sample…");
+          }).catch(reject);
+        });
+        await bounded(finished,Math.max(12000,(pcm.length / sampleRate / rate + 5) * 1000));
+        if (version !== audioVersion) return;
+        cancelHebrewPlayback = undefined;
+        cancelAnimationFrame(motionFrame);
+        delete avatar.dataset.waveform;
+        delete avatar.dataset.mouth;
+        URL.revokeObjectURL(objectAudioUrl);
+        objectAudioUrl = "";
+      }
       if (version !== audioVersion) return;
       stopVoicePlayback();
       if (animate) avatar.dataset.state = "idle";
       output.textContent = animate ? "" : phrase("ההשמעה הסתיימה.","Sample finished.");
       onDone();
-    };
-    output.textContent = phrase("מכין קול עברי…","Preparing Hebrew voice…");
-    let deadline;
-    try {
-      let audio, shapeAt, speed = 1;
-      const [socialBank,conversationBank] = await Promise.all([
-        loadVoiceCatalog("social-he"),loadVoiceCatalog("conversation-he"),
-      ]);
-      const socialClip = socialBank[interviewer]?.[text];
-      const packName = socialClip ? "social-he" : "conversation-he";
-      const current = socialClip || conversationBank[interviewer]?.[text];
-      const recorded = current || (interviewer === "amir" ? (await loadVoiceCatalog("amir-he"))[text] : null);
-      if (version !== audioVersion) return;
-      if (recorded) {
-        const [start,duration,ipa] = recorded;
-        const [{wavAudio,mouthTrack},decoded] = await Promise.all([import("./hebrew-tts.mjs"),loadVoiceAudio(current ? packName : "amir-he")]);
-        if (version !== audioVersion) return;
-        const pcm = decoded.getChannelData(0).subarray(Math.round(start * decoded.sampleRate),Math.round((start + duration) * decoded.sampleRate));
-        objectAudioUrl = URL.createObjectURL(wavAudio(pcm,decoded.sampleRate));
-        audio = setVoiceSource(objectAudioUrl,rate);
-        shapeAt = mouthTrack(pcm,decoded.sampleRate,ipa);
-      } else if (clip) {
-        const script = {
-          "voice-he-opening.mp3":"sapru bekatsara al atsmexem veal hanisajon ʃerelavanti latafkid",
-          "voice-he-family.mp3":"im noax laxem leʃatef ma hovil larixuk efʃar legalg el dugma mehaavoda",
-          "voice-he-sample.mp3":"ʃalom naim lehakir natxil beʃeela ktsara al hanisajon ʃelaxem",
-        };
-        const audioContext = new AudioContext();
-        try {
-          const [{wavAudio,mouthTrack},response] = await Promise.all([import("./hebrew-tts.mjs"),fetch(clip)]);
-          if (!response.ok) throw new Error("Voice clip unavailable");
-          const decoded = await audioContext.decodeAudioData(await response.arrayBuffer());
-          if (version !== audioVersion) return;
-          const pcm = decoded.getChannelData(0);
-          const pitch = interviewer === "amir" ? 0.83 : 1;
-          speed = 1 / pitch;
-          objectAudioUrl = URL.createObjectURL(wavAudio(pcm,Math.round(decoded.sampleRate * pitch)));
-          audio = setVoiceSource(objectAudioUrl,rate * speed);
-          shapeAt = mouthTrack(pcm,decoded.sampleRate,script[clip]);
-        } finally {
-          void audioContext.close().catch(() => {});
-        }
-      } else {
-        const [{synthesizeHebrew,wavAudio,mouthTrack},{speechTask}] = await Promise.all([import("./hebrew-tts.mjs"),speech]);
-        const {pcm,sampleRate,ipa} = await Promise.race([
-          speechTask("voice","voice",{text,rate}).catch(() => synthesizeHebrew(text,rate)),
-          new Promise((_,reject) => { deadline = setTimeout(() => reject(new Error("Speech loading timeout")),42000); }),
-        ]);
-        if (version !== audioVersion) return;
-        const pitchRatio = interviewer === "amir" ? 0.83 : 1;
-        speed = 1 / pitchRatio;
-        objectAudioUrl = URL.createObjectURL(wavAudio(pcm,Math.round(sampleRate * pitchRatio)));
-        audio = setVoiceSource(objectAudioUrl,speed);
-        shapeAt = mouthTrack(pcm,sampleRate,ipa);
-      }
-      neuralAudio = audio;
-      audio.onended = done;
-      audio.onerror = done;
-      await audio.play();
-      if (version !== audioVersion) return;
-      if (animate) {
-        avatar.dataset.state = "speaking";
-        avatar.dataset.waveform = "true";
-        const weights = {open:0,round:0,teeth:0};
-        let lastFrame = performance.now();
-        const frame = () => {
-          if (version !== audioVersion) return;
-          const now = performance.now();
-          const smoothing = 1 - Math.exp(-Math.max(1,now - lastFrame) / 32);
-          lastFrame = now;
-          const moment = audio.currentTime / speed;
-          const shape = shapeAt ? shapeAt(moment) : "open";
-          const target = shape === "closed" ? 0 : (shapeAt?.strengthAt(moment) || 0.8);
-          for (const layer of Object.keys(weights)) {
-            weights[layer] += ((layer === shape ? target : 0) - weights[layer]) * smoothing;
-            avatar.style.setProperty("--viseme-" + layer,weights[layer].toFixed(2));
-          }
-          if (avatar.dataset.mouth !== shape) avatar.dataset.mouth = shape;
-          motionFrame = requestAnimationFrame(frame);
-        };
-        frame();
-      }
-      output.textContent = animate ? "" : phrase("משמיע דוגמה…","Playing a sample…");
     } catch {
       if (version !== audioVersion) return;
+      stopVoicePlayback();
       if (animate) avatar.dataset.state = "idle";
-      const fallback = createUtterance(text,"he");
-      if (fallback) {
-        fallback.onstart = () => { if (animate && version === audioVersion) avatar.dataset.state = "speaking"; };
-        fallback.onboundary = event => { if (animate && version === audioVersion) moveAtWord(fallback.text,event.charIndex); };
-        fallback.onend = done;
-        fallback.onerror = () => { if (version === audioVersion) { done(); output.textContent = messages.unsupported; } };
-        synth.speak(fallback);
-      } else {
-        done();
-        output.textContent = phrase("הקול המקומי לא נטען. השאלה מופיעה על המסך.","The on-device voice did not load. Read the question on screen.");
-      }
-    } finally {
-      clearTimeout(deadline);
+      output.textContent = phrase("הקול המקומי עדיין לא זמין. הטקסט מופיע על המסך.","The on-device voice is unavailable right now. The text is on screen.");
+      onDone();
     }
   }
 
@@ -365,7 +363,8 @@ if (typeof document !== "undefined") {
     synth?.cancel();
     if (prefersHebrewVoice(selected)) {
       sampleUtterance = null;
-      void playHebrew(text,deviceStatus,false,"voice-he-sample.mp3");
+      void speech.then(({speechTask}) => speechTask("voice","warmVoice")).catch(() => {});
+      void playHebrew(text,deviceStatus,false);
       return;
     }
     const utterance = createUtterance(text,selected);
@@ -621,10 +620,7 @@ if (typeof document !== "undefined") {
       if (automatic && run === sessionId && position === index) void captureAnswer();
     };
     if (prefersHebrewVoice(language)) {
-      const questionText = text;
-      const clip = questionText === bank.he[0][0] ? "voice-he-opening.mp3"
-        : questionText.startsWith("אם נוח לכם לשתף, מה הוביל לריחוק?") ? "voice-he-family.mp3" : "";
-      void playHebrew(questionText,status,true,clip,done);
+      void playHebrew(text,status,true,done);
       return;
     }
     const utterance = createUtterance(text,language);
@@ -1242,8 +1238,8 @@ if (typeof document !== "undefined") {
     if (automatic) {
       void prepareTranscript().catch(() => {});
       if (prefersHebrewVoice(language)) {
-        void loadVoiceCatalog("social-he");
-        void loadVoiceAudio("social-he").catch(() => {});
+        void loadVoiceCatalog("consistent-he");
+        void loadVoiceAudio("consistent-he").catch(() => {});
         void speech.then(({speechTask}) => speechTask("voice","warmVoice")).catch(() => {});
       }
       question.textContent = phrase("פותח את חדר הראיון","Opening the interview room");
@@ -1424,14 +1420,8 @@ if (typeof document !== "undefined") {
   form.addEventListener("change",event => {
     if (event.target.name === "interviewer-person" && get("conversation-mode").value === "automatic") {
       void prepareTranscript().catch(() => {});
-      void loadVoiceCatalog("conversation-he");
-      void loadVoiceAudio("conversation-he").catch(() => {});
-      void loadVoiceCatalog("social-he");
-      void loadVoiceAudio("social-he").catch(() => {});
-      if (event.target.value === "amir") {
-        void loadVoiceCatalog("amir-he");
-        void loadVoiceAudio("amir-he").catch(() => {});
-      }
+      void loadVoiceCatalog("consistent-he");
+      void loadVoiceAudio("consistent-he").catch(() => {});
       if (get("interview-language").value === "he") {
         void speech.then(({speechTask}) => speechTask("voice","warmVoice")).catch(() => {});
       }
