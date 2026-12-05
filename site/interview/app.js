@@ -112,7 +112,7 @@ if (typeof document !== "undefined") {
   let lastLipMotion = -Infinity;
   const voiceCatalogs = new Map(), voiceAudio = new Map();
   const synthesizedPhrases = new Map();
-  const speechPhrases = import("./speech-phrases.mjs");
+  const phraseModule = import("./speech-phrases.mjs");
   let transcriptWarm;
   let previousAside = "";
 
@@ -292,7 +292,7 @@ if (typeof document !== "undefined") {
     if (animate) avatar.dataset.state = "thinking";
     try {
       const [{wavAudio,mouthTrack},{speechPhrases},catalog] = await Promise.all([
-        import("./hebrew-tts.mjs"),speechPhrases,loadVoiceCatalog("consistent-he"),
+        import("./hebrew-tts.mjs"),phraseModule,loadVoiceCatalog("consistent-he"),
       ]);
       if (version !== audioVersion) return;
       const recorded = catalog[text];
