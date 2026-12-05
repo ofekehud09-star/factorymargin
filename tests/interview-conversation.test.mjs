@@ -40,12 +40,28 @@ test("A greeting followed by a social question gets a reply with or without ASR 
   const he = {language:"he",interviewer:"noa",prompt:"ספרו על עצמכם."};
   for (const text of ["היי, מה שלומך?", "היי מה שלומך", "שלום מהשלומך", "הי מה שלומכם", "היי, מה שלום ח?", "היי, משלום, חה?"]) {
     assert.deepEqual(candidateReply(text,he),{
-      speech:"שלומי טוב, תודה ששאלתם. נעים להכיר.",type:"reply",
+      speech:"שלומי טוב, תודה ששאלתם. איך אצלכם?",type:"social",
     });
   }
-  assert.match(candidateReply("היי",he).speech,/מקשיבה/);
+  assert.match(candidateReply("היי",he).speech,/מה שלומכם/);
   assert.match(candidateReply("Hi how are you",{language:"en"}).speech,/doing well/);
   assert.equal(candidateReply("היי אני מפתח ועובד בתוכנה",he),null);
+});
+
+test("several social turns keep the interview prompt and the selected role available", () => {
+  let previous = "";
+  const context = {language:"he",role:"ניהול מוצר",job:"ניהול ספקים\nהמשרד נמצא בחיפה",prompt:"ספרו על עצמכם",interviewer:"amir"};
+  for (const [text,expected] of [["היי",/נעים להכיר/],["מה קורה",/שלומי טוב/],["בסדר גמור תודה",/שמח לשמוע/]]) {
+    const turn = candidateReply(text,{...context,previous});
+    assert.equal(turn.type,"social");
+    assert.match(turn.speech,expected);
+    previous = turn.type;
+  }
+  assert.deepEqual(candidateReply("בוא נתחיל",{...context,previous}),{speech:context.prompt,type:"repeat"});
+  assert.deepEqual(candidateReply("בונתחיל.",{...context,previous}),{speech:context.prompt,type:"repeat"});
+  assert.match(candidateReply("לאיזה תפקיד בחרתי להתראיין",context).speech,/ניהול מוצר/);
+  assert.match(candidateReply("איפה המשרד?",context).speech,/חיפה/);
+  assert.match(candidateReply("מה שעות העבודה?",context).speech,/לא מופיע/);
 });
 
 test("voice commands do not interrupt answers that merely mention an ending", () => {

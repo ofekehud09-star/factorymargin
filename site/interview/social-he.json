@@ -1,0 +1,116 @@
+{
+  "noa": {
+    "היי, נעים להכיר. מה שלומכם?": [
+      0.0,
+      2.499456,
+      "haj, naim lehakir. ma ʃlomxem?"
+    ],
+    "שלומי טוב, תודה ששאלתם. איך אצלכם?": [
+      2.679456,
+      3.20644,
+      "ʃlomi tov, toda ʃeʃealtem. ex etslexem?"
+    ],
+    "אפשר לקחת רגע. נתקדם בקצב שנוח לכם.": [
+      6.065896,
+      3.664943,
+      "efʃar lakaxat rega. nitkadem beketsev ʃenoax laxem."
+    ],
+    "הפרט הזה לא מופיע בתיאור המשרה שהזנתם. כדאי לברר אותו מול החברה.": [
+      9.910839,
+      5.215125,
+      "haprat haze lo mofia beteur hamisra ʃehizantem. kedaj levarer oto mul haxevra."
+    ],
+    "אין לי נתוני שכר מאומתים למשרה. בראיון אמיתי אפשר לשאול מה טווח השכר שהוגדר לתפקיד.": [
+      15.305964,
+      6.456825,
+      "en li netune saxar meumatim lamisra. beraajon amiti efʃar liʃol ma tvax hasaxar ʃehugdar latafkid."
+    ],
+    "אפשר לענות בדוגמה אחת. תארו בקצרה מה קרה, מה עשיתם בעצמכם ומה השתנה בעקבות זה.": [
+      21.942789,
+      6.64068,
+      "efʃar laanot bedugma axat. taaru bekatsara ma kara, ma asitem beatsmexem uma hiʃtana beikvot ze."
+    ],
+    "איזה פרט חשוב לכם לברר? אפשר לעצור רגע ולהתמקד בזה.": [
+      28.763469,
+      4.490295,
+      "eze prat xaʃuv laxem levarer? efʃar laatsor rega ulehitmaked baze."
+    ],
+    "כן, הדיבור שלכם נקלט. אפשר להמשיך בקול.": [
+      33.433764,
+      3.896757,
+      "ken, hadibur ʃelaxem niklat. efʃar lehamʃix bekol."
+    ],
+    "שמחה לשמוע. כשתרצו, אפשר להמשיך לראיון.": [
+      37.510522,
+      3.949592,
+      "smexa liʃmoa. kʃetirtsu, efʃar lehamʃix leraajon."
+    ],
+    "בשמחה. אני כאן ומקשיבה.": [
+      41.640113,
+      2.278027,
+      "besimxa. ani kan umakʃiva."
+    ],
+    "אני נועה, המראיינת הווירטואלית שלכם.": [
+      44.098141,
+      3.126599,
+      "ani noa, hameraajenet havirtualit ʃelaxem."
+    ]
+  },
+  "amir": {
+    "היי, נעים להכיר. מה שלומכם?": [
+      47.404739,
+      2.693129,
+      "haj, naim lehakir. ma ʃlomxem?"
+    ],
+    "שלומי טוב, תודה ששאלתם. איך אצלכם?": [
+      50.277868,
+      3.302063,
+      "ʃlomi tov, toda ʃeʃealtem. ex etslexem?"
+    ],
+    "אפשר לקחת רגע. נתקדם בקצב שנוח לכם.": [
+      53.759932,
+      3.822177,
+      "efʃar lakaxat rega. nitkadem beketsev ʃenoax laxem."
+    ],
+    "הפרט הזה לא מופיע בתיאור המשרה שהזנתם. כדאי לברר אותו מול החברה.": [
+      57.762109,
+      5.224422,
+      "haprat haze lo mofia beteur hamisra ʃehizantem. kedaj levarer oto mul haxevra."
+    ],
+    "אין לי נתוני שכר מאומתים למשרה. בראיון אמיתי אפשר לשאול מה טווח השכר שהוגדר לתפקיד.": [
+      63.166531,
+      6.462472,
+      "en li netune saxar meumatim lamisra. beraajon amiti efʃar liʃol ma tvax hasaxar ʃehugdar latafkid."
+    ],
+    "אפשר לענות בדוגמה אחת. תארו בקצרה מה קרה, מה עשיתם בעצמכם ומה השתנה בעקבות זה.": [
+      69.809002,
+      6.487211,
+      "efʃar laanot bedugma axat. taaru bekatsara ma kara, ma asitem beatsmexem uma hiʃtana beikvot ze."
+    ],
+    "איזה פרט חשוב לכם לברר? אפשר לעצור רגע ולהתמקד בזה.": [
+      76.476213,
+      4.520227,
+      "eze prat xaʃuv laxem levarer? efʃar laatsor rega ulehitmaked baze."
+    ],
+    "כן, הדיבור שלכם נקלט. אפשר להמשיך בקול.": [
+      81.17644,
+      3.945465,
+      "ken, hadibur ʃelaxem niklat. efʃar lehamʃix bekol."
+    ],
+    "שמח לשמוע. כשתרצו, אפשר להמשיך לראיון.": [
+      85.301905,
+      4.040703,
+      "sameax liʃmoa. kʃetirtsu, efʃar lehamʃix leraajon."
+    ],
+    "בשמחה. אני כאן ומקשיב.": [
+      89.522608,
+      2.246463,
+      "besimxa. ani kan umakʃiv."
+    ],
+    "אני אמיר, המראיין הווירטואלי שלכם.": [
+      91.94907,
+      3.134104,
+      "ani amir, hameraajen havirtuali ʃelaxem."
+    ]
+  }
+}

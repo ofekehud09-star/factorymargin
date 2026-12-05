@@ -105,12 +105,13 @@ if (typeof document !== "undefined") {
   let neuralAudio = null, objectAudioUrl = "", audioVersion = 0;
   let automatic = false, voiceSession, motionFrame, recordAll = null, savedRecording = null;
   let interviewer = "noa";
-  const conversation = import("./conversation.mjs?v=20261205-voices");
+  const conversation = import("./conversation.mjs?v=20261206-social");
   const speech = import("./speech-client.mjs");
   const reusablePlayer = new Audio();
   let lastLipMotion = -Infinity;
   const voiceCatalogs = new Map(), voiceAudio = new Map();
   let transcriptWarm;
+  let previousAside = "";
 
   function prepareTranscript() {
     transcriptWarm ??= speech.then(({speechTask}) => speechTask("transcript","warmTranscript"))
@@ -220,7 +221,7 @@ if (typeof document !== "undefined") {
     audioVersion++;
     cancelAnimationFrame(motionFrame);
     delete avatar.dataset.mouth;
-    avatar.style.removeProperty("--mouth-strength");
+    delete avatar.dataset.waveform;
     if (neuralAudio instanceof HTMLAudioElement) neuralAudio.pause();
     neuralAudio = null;
     if (objectAudioUrl) {
@@ -230,7 +231,6 @@ if (typeof document !== "undefined") {
   }
 
   function prefersHebrewVoice(selectedLanguage) {
-    if (interviewer === "amir" && !voiceSelect.value && maleVoiceFor(selectedLanguage)) return false;
     return selectedLanguage === "he" && (!voiceSelect.value || voiceSelect.value === "noa-local");
   }
 
@@ -258,8 +258,12 @@ if (typeof document !== "undefined") {
     let deadline;
     try {
       let audio, shapeAt, speed = 1;
-      const packName = "conversation-he";
-      const current = (await loadVoiceCatalog(packName))[interviewer]?.[text];
+      const [socialBank,conversationBank] = await Promise.all([
+        loadVoiceCatalog("social-he"),loadVoiceCatalog("conversation-he"),
+      ]);
+      const socialClip = socialBank[interviewer]?.[text];
+      const packName = socialClip ? "social-he" : "conversation-he";
+      const current = socialClip || conversationBank[interviewer]?.[text];
       const recorded = current || (interviewer === "amir" ? (await loadVoiceCatalog("amir-he"))[text] : null);
       if (version !== audioVersion) return;
       if (recorded) {
@@ -311,15 +315,22 @@ if (typeof document !== "undefined") {
       if (version !== audioVersion) return;
       if (animate) {
         avatar.dataset.state = "speaking";
-        let strength = 0;
+        avatar.dataset.waveform = "true";
+        const weights = {open:0,round:0,teeth:0};
+        let lastFrame = performance.now();
         const frame = () => {
           if (version !== audioVersion) return;
+          const now = performance.now();
+          const smoothing = 1 - Math.exp(-Math.max(1,now - lastFrame) / 32);
+          lastFrame = now;
           const moment = audio.currentTime / speed;
           const shape = shapeAt ? shapeAt(moment) : "open";
           const target = shape === "closed" ? 0 : (shapeAt?.strengthAt(moment) || 0.8);
-          strength += (target - strength) * 0.45;
+          for (const layer of Object.keys(weights)) {
+            weights[layer] += ((layer === shape ? target : 0) - weights[layer]) * smoothing;
+            avatar.style.setProperty("--viseme-" + layer,weights[layer].toFixed(2));
+          }
           if (avatar.dataset.mouth !== shape) avatar.dataset.mouth = shape;
-          avatar.style.setProperty("--mouth-strength",strength.toFixed(2));
           motionFrame = requestAnimationFrame(frame);
         };
         frame();
@@ -721,13 +732,7 @@ if (typeof document !== "undefined") {
       const current = () => run === sessionId && session === voiceSession && position === index;
       const retry = () => {
         if (!current()) return;
-        session.retryCount = (session.retryCount || 0) + 1;
-        if (session.retryCount === 1) {
-          void captureAnswer(phrase("התמלול לא הושלם. נסו לענות שוב בקול, בלי ללחוץ.","Transcription did not complete. Try saying your answer again."));
-        } else {
-          session.retryCount = 0;
-          void nextQuestion();
-        }
+        void captureAnswer(phrase("לא שמעתי בבירור. אפשר לחזור על מה שאמרתם.","I didn't catch that. Please say it again."));
       };
       const submitAudio = async (recording,rate) => {
         if (!current()) return;
@@ -759,7 +764,6 @@ if (typeof document !== "undefined") {
           const command = spokenCommand(text);
           if (command === "finish") { review(); return; }
           if (command !== "skip" && !text) { retry(); return; }
-          session.retryCount = 0;
           if (command !== "skip") {
             answer.value = text.slice(0,answer.maxLength);
             answers[position] = answer.value;
@@ -769,7 +773,7 @@ if (typeof document !== "undefined") {
             spokenWords += words;
             listeningSeconds += seconds;
           }
-          await nextQuestion();
+          await nextQuestion({skip:command === "skip"});
         } catch { retry(); }
       };
       const checkLevel = level => {
@@ -1209,7 +1213,11 @@ if (typeof document !== "undefined") {
     const role = get("role").value;
     const job = get("job").value;
     const organization = get(kind === "military" ? "purpose" : "company").value;
-    context = {kind,role,job,organization};
+    context = Object.freeze({kind,role,job,organization});
+    previousAside = "";
+    const activeRole = get("active-role");
+    activeRole.textContent = [role,organization].filter(Boolean).join(" · ");
+    activeRole.hidden = !activeRole.textContent;
     const run = ++sessionId;
     candidates = makeQuestions(language, Number(get("format").value), role, job,
       {kind, expanded:preview, organization:get(kind === "military" ? "purpose" : "company").value});
@@ -1232,6 +1240,12 @@ if (typeof document !== "undefined") {
     answers = [""];
     index = 0;
     if (automatic) {
+      void prepareTranscript().catch(() => {});
+      if (prefersHebrewVoice(language)) {
+        void loadVoiceCatalog("social-he");
+        void loadVoiceAudio("social-he").catch(() => {});
+        void speech.then(({speechTask}) => speechTask("voice","warmVoice")).catch(() => {});
+      }
       question.textContent = phrase("פותח את חדר הראיון","Opening the interview room");
       get("progress").textContent = "";
       status.textContent = phrase("ממתין לאישור המיקרופון מהדפדפן…","Waiting for browser microphone permission…");
@@ -1244,9 +1258,6 @@ if (typeof document !== "undefined") {
       }
       if (run !== sessionId) return;
       get("archive-audio").disabled = false;
-    }
-    if (automatic && prefersHebrewVoice(language)) {
-      void speech.then(({speechTask}) => speechTask("voice","warmVoice")).catch(() => {});
     }
     if (preview && automatic && !cameraSession) void startCamera();
     deadline = Date.now() + (preview ? 2400000 : 300000);
@@ -1272,7 +1283,7 @@ if (typeof document !== "undefined") {
     });
     stopMedia();
   }
-  async function nextQuestion() {
+  async function nextQuestion({skip = false} = {}) {
     if (advancing) return;
     if (localCapture || localJob) {
       status.textContent = phrase("עצרו את ההקלטה והמתינו לתמלול לפני המעבר.","Stop recording and wait for transcription before continuing.");
@@ -1286,8 +1297,9 @@ if (typeof document !== "undefined") {
       if (run !== sessionId) return;
       const {candidateReply,reactionFor} = await conversation;
       if (run !== sessionId) return;
-      const aside = candidateReply(answers[index],{...context,language,preview,interviewer,prompt:questions[index]});
+      const aside = skip ? null : candidateReply(answers[index],{...context,language,preview,interviewer,previous:previousAside,prompt:questions[index]});
       if (aside) {
+        previousAside = aside.type;
         const speech = responseSpeech.get(questions[index]);
         if (speech) {
           spokenWords -= speech.words;
@@ -1300,6 +1312,9 @@ if (typeof document !== "undefined") {
         if (aside.type === "redirect") {
           questions[index] = aside.speech;
           renderQuestion();
+        } else if (aside.type === "repeat") {
+          get("conversation-reply").hidden = true;
+          readAloud();
         } else {
           const reply = get("conversation-reply");
           reply.textContent = aside.speech;
@@ -1309,6 +1324,11 @@ if (typeof document !== "undefined") {
         }
         return;
       }
+      if (automatic && !skip && !answers[index].trim()) {
+        void captureAnswer();
+        return;
+      }
+      previousAside = "";
       if (index + 1 < questions.length) {
         index++;
         renderQuestion();
@@ -1406,6 +1426,8 @@ if (typeof document !== "undefined") {
       void prepareTranscript().catch(() => {});
       void loadVoiceCatalog("conversation-he");
       void loadVoiceAudio("conversation-he").catch(() => {});
+      void loadVoiceCatalog("social-he");
+      void loadVoiceAudio("social-he").catch(() => {});
       if (event.target.value === "amir") {
         void loadVoiceCatalog("amir-he");
         void loadVoiceAudio("amir-he").catch(() => {});

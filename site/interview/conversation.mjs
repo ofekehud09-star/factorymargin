@@ -28,18 +28,30 @@ export function trimTurn(samples,quietMs,sampleRate = 16000) {
   return samples.subarray(0,Math.max(Math.min(samples.length,sampleRate / 2),samples.length - trim));
 }
 
-export function candidateReply(text,{language,role = "",job = "",prompt,preview,interviewer}) {
+export function candidateReply(text,{language,role = "",job = "",organization = "",prompt,preview,interviewer,previous}) {
   const say = (he,en) => language === "he" ? he : en;
   const clean = text.trim().toLowerCase().replace(/[״"'׳’]|־/g," ").replace(/^מה(?=הדרישות|התפקיד|השכר|ההבדל)/u,"מה ");
   const opening = clean.split(/[.!?؟]/)[0].trim();
   const reply = speech => ({speech,type:"reply"});
+  const social = speech => ({speech,type:"social"});
   const casual = clean.replace(/[\p{P}\s]+/gu," ").trim();
-  if (/^(?:(?:היי|הי|שלום|אהלן|הלו) )?(?:מ(?:ה ?)?שלומ(?:ך|כם|כן)|מ(?:ה ?)?שלום(?: [חכך](?:ה|ם|ן)?)?|מה המצב|מה ?נשמע|איך הולך)(?: היום)?$/u.test(casual) ||
+  if (/^(?:(?:היי|הי|שלום|אהלן|הלו) )?(?:(?:ומה|מה|ומ|מ) ?שלומ(?:ך|כם|כן)|מ(?:ה ?)?שלום(?: [חכך](?:ה|ם|ן)?)?|ו?מה המצב|ו?מ(?:ה ?)?קורה|מה ?נשמע|איך הולך|איך עובר היום|ו?אצלך)(?: היום)?$/u.test(casual) ||
       /^(?:(?:hi|hey|hello) )?(?:how are you|how s it going|what s up)(?: today)?$/u.test(casual))
-    return reply(say("שלומי טוב, תודה ששאלתם. נעים להכיר.","I'm doing well, thanks for asking. Nice to meet you."));
+    return social(say("שלומי טוב, תודה ששאלתם. איך אצלכם?","I'm doing well, thanks for asking. How are you?"));
   if (/^(?:היי|הי|שלום|אהלן|הלו|בוקר טוב|ערב טוב|hi|hey|hello|good morning|good evening)$/u.test(casual))
-    return reply(say(interviewer === "noa" ? "היי, נעים להכיר. אני מקשיבה." : "היי, נעים להכיר. אני מקשיב.",
-      "Hi, nice to meet you. I'm listening."));
+    return social(say("היי, נעים להכיר. מה שלומכם?", "Hi, nice to meet you. How are you?"));
+  if (/^(?:בו(?:א[יו]?)? ?נתחיל|נתחיל|אפשר להתחיל|אני מוכנ[ה]?|שאל שוב|lets start|let s start|i m ready|ready to start)$/u.test(casual))
+    return {speech:prompt,type:"repeat"};
+  if (previous === "social") {
+    if (/^(?:מעולה|מצוין|מצויין|טוב|הכל טוב|סבבה|בסדר(?: גמור)?|אחלה|אני בסדר|אני טוב|doing well|pretty good|good|great|fine)(?: תודה| thanks)?(?: ואתה| ואת)?$/u.test(casual))
+      return social(say((interviewer === "amir" ? "שמח" : "שמחה") + " לשמוע. כשתרצו, אפשר להמשיך לראיון.",
+        "Glad to hear it. We can start the interview whenever you are ready."));
+    if (/^(?:קצת לחוץ|קצת לחוצה|אני לחוץ|אני לחוצה|נרגש|נרגשת|i m nervous|a bit nervous)$/u.test(casual))
+      return social(say("אפשר לקחת רגע. נתקדם בקצב שנוח לכם.", "Take your time. We'll go at a pace that feels comfortable."));
+    if (/^(?:תודה|גם אני|נעים להכיר|תודה רבה|thanks|nice to meet you too)$/u.test(casual))
+      return social(say("בשמחה. אני כאן " + (interviewer === "noa" ? "ומקשיבה." : "ומקשיב."),
+        "You're welcome. I'm listening."));
+  }
   if (/^(?:(?:אתה|את|אתם) )?שומע(?:ת|ים)? אותי$/u.test(casual) || /^can you hear me$/u.test(casual))
     return reply(say("כן, הדיבור שלכם נקלט. אפשר להמשיך בקול.", "Yes, your voice came through. You can keep speaking."));
   if (/(?:לחזור על|תחזור על|תחזרי על|לא שמעתי|repeat (?:that|the question)|say (?:that|it) again)/u.test(opening))
@@ -51,7 +63,7 @@ export function candidateReply(text,{language,role = "",job = "",prompt,preview,
   if (topic) return {type:"redirect",speech:say("בסדר, נתמקד בנושא שהעליתם. תוכלו לתת דוגמה מהניסיון שלכם שקשורה ל" + topic + "?",
     "Sure, let's focus on that. Can you give me an example from your experience with " + topic + "?")};
   const question = clean.includes("?") ? clean.split(/[.!]/).find(part => part.includes("?"))?.trim() : opening;
-  const questionStart = /^(?:(?:סליחה|רגע|רק|רציתי לשאול|שאלה|יש לי שאלה)[\s,:.]+)*(?:מה|מהם|מהן|מי|מתי|למה|מדוע|איך|איפה|האם|כמה|היכן|איזה|איזו|אילו|אפשר|תוכלי|תוכל|can|could|would|should|what|who|when|where|how|why|is|are|do|does|tell me)\s/u;
+  const questionStart = /^(?:(?:סליחה|רגע|רק|רציתי לשאול|שאלה|יש לי שאלה)[\s,:.]+)*(?:מה|מהם|מהן|מי|מתי|למה|מדוע|איך|איפה|האם|כמה|היכן|לאיזה|באיזו|איזה|איזו|אילו|אפשר|תוכלי|תוכל|can|could|would|should|what|who|when|where|how|why|is|are|do|does|tell me)\s/u;
   if (!question || (!questionStart.test(question) && !/\?$/.test(question))) return null;
   if (/כמה זמן.*(?:ראיון|סימולציה)|משך.*ראיון|how long.*(?:interview|practice)/u.test(question))
     return reply(preview ? say("התרגול המלא נמשך עד ארבעים דקות. אפשר לסיים בכל שלב.",
@@ -60,10 +72,25 @@ export function candidateReply(text,{language,role = "",job = "",prompt,preview,
   if (/משכורת|שכר|כמה (?:משלמים|מרוויחים)|salary|compensation|benefits|הטבות/u.test(question))
     return reply(say("אין לי נתוני שכר מאומתים למשרה. בראיון אמיתי אפשר לשאול מה טווח השכר שהוגדר לתפקיד.",
       "I don't have verified pay information for this role. In a real interview, ask what salary range was set for it."));
-  if (/תפקיד|דרישות|משרה|role|responsibilit|requirements/u.test(question)) {
-    const requirement = job.split(/[\n;]/).map(line => line.trim().replace(/^[-•*]\s*/,"")).find(Boolean)?.slice(0,130);
+  if (/מי את|מי אתה|איך קוראים|who are you|your name/u.test(question))
+    return reply(say(interviewer === "amir" ? "אני אמיר, המראיין הווירטואלי שלכם." : "אני נועה, המראיינת הווירטואלית שלכם.",
+      interviewer === "amir" ? "I'm Amir, your virtual interviewer." : "I'm Noa, your virtual interviewer."));
+  if (role && /(?:לאיזה תפקיד|מה התפקיד שבחרתי|איזו משרה בחרתי|which role|what role did i choose)/u.test(question))
+    return reply(say("בחרתם לתרגל לתפקיד " + role + ".", "You selected the " + role + " role."));
+  if (organization && /(?:באיזו חברה|איזו חברה בחרתי|איזה ארגון בחרתי|which company|what company did i choose)/u.test(question))
+    return reply(say("בחרתם לתרגל עבור " + organization + ".", "You selected " + organization + " for this practice interview."));
+  const specific = [
+    [/שעות ה?עבודה|מתי עובדים|work hours|schedule/u,/שעות|משמרות|ימים|hours|shift|schedule/iu],
+    [/צוות|מנהל ישיר|team|manager/u,/צוות|מנהל|מובילים|team|manager/iu],
+    [/מיקום|איפה עובדים|מרחוק|איפה המשרד|location|remote|where.*office/u,/מיקום|מרחוק|משרד|היברידי|location|remote|office|hybrid/iu],
+  ].find(([intent]) => intent.test(question));
+  if (specific || /תפקיד|דרישות|משרה|role|responsibilit|requirements/u.test(question)) {
+    const lines = job.split(/[\n;]/).map(line => line.trim().replace(/^[-•*]\s*/,"")).filter(Boolean);
+    const requirement = (specific ? lines.find(line => specific[1].test(line)) : lines[0])?.slice(0,130);
     if (requirement) return reply(say("לפי התיאור שהזנתם, אחת הדרישות היא " + requirement + ".",
       "Based on the description you entered, one requirement is " + requirement + "."));
+    if (specific) return reply(say("הפרט הזה לא מופיע בתיאור המשרה שהזנתם. כדאי לברר אותו מול החברה.",
+      "That detail isn't in the job description you entered. It's worth checking with the company."));
     if (role) return reply(say("בחרתם לתרגל לתפקיד " + role + ". מה ידוע לכם על תחומי האחריות?",
       "You selected the " + role + " role. What do you know about its responsibilities?"));
   }

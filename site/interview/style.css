@@ -84,3 +84,9 @@
 .avatar[data-state=speaking][data-mouth=round] .mouth-round,
 .avatar[data-state=speaking][data-mouth=teeth] .mouth-teeth{opacity:var(--mouth-strength,1)}
 .avatar .mouth-layer{transition:opacity 42ms ease-out}
+
+.active-role{margin:0 0 .3rem;font-weight:700;font-size:.95rem}
+.avatar[data-state=speaking][data-waveform] .mouth-layer{transition:none}
+.avatar[data-state=speaking][data-waveform] .mouth-open{opacity:var(--viseme-open,0)}
+.avatar[data-state=speaking][data-waveform] .mouth-round{opacity:var(--viseme-round,0)}
+.avatar[data-state=speaking][data-waveform] .mouth-teeth{opacity:var(--viseme-teeth,0)}
