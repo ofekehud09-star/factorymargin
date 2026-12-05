@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {endOfTurn,lipMovement,reactionFor,spokenCommand} from "../site/interview/conversation.mjs";
 import {mouthTrack} from "../site/interview/hebrew-tts.mjs";
 import {wordReport} from "../site/interview/word-report.mjs";
+import {resampleVoice} from "../site/interview/local-speech.mjs";
 
 test("a natural pause preserves a turn while sustained quiet after speech ends it", () => {
   const detect = endOfTurn();
@@ -41,6 +42,14 @@ test("mouth cues follow their audio timeline and close during silence", () => {
   assert.equal(frame(0.24),"round");
   assert.equal(frame(0.30),"teeth");
   assert.equal(frame(0.33),"closed");
+});
+
+test("automatic microphone audio is downsampled across packet boundaries", () => {
+  const chunks = [Float32Array.of(0.6,0.6),Float32Array.of(0.6,0,0,0)];
+  const result = resampleVoice(chunks,48000);
+  assert.equal(result.length,2);
+  assert.ok(Math.abs(result[0] - 0.6) < 0.000001);
+  assert.equal(result[1],0);
 });
 
 test("Word export packages Hebrew paragraphs with bidi and escaping", async () => {

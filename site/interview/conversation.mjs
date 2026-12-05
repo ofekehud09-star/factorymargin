@@ -46,5 +46,7 @@ export function spokenCommand(text) {
 
 export function reactionFor(answer, followUp) {
   if (!answer.trim()) return "neutral";
+  if (/\b\d+(?:[.,]\d+)?\b|\b(?:measured|reduced|improved|saved)\b|מדדתי|חסכתי|שיפרתי/iu.test(answer)) return "consider";
+  if (/לא בקשר|עברתי תקופה|זה היה קשה|\b(?:difficult time|lost my|struggled)\b/iu.test(answer)) return "attentive";
   return followUp ? "curious" : "nod";
 }

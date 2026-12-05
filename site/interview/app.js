@@ -109,6 +109,30 @@ if (typeof document !== "undefined") {
   const speech = import("./speech-client.mjs");
   const reusablePlayer = new Audio();
   let lastLipMotion = -Infinity;
+  let amirCatalog;
+  let amirAudio;
+
+  function loadAmirCatalog() {
+    amirCatalog ??= fetch("amir-he.json").then(response => {
+      if (!response.ok) throw new Error("Voice catalog unavailable");
+      return response.json();
+    }).catch(() => ({}));
+    return amirCatalog;
+  }
+
+  function loadAmirAudio() {
+    amirAudio ??= (async () => {
+      const context = new AudioContext();
+      try {
+        const response = await fetch("amir-he.mp3");
+        if (!response.ok) throw new Error("Voice recordings unavailable");
+        return await context.decodeAudioData(await response.arrayBuffer());
+      } finally {
+        void context.close().catch(() => {});
+      }
+    })().catch(error => { amirAudio = undefined; throw error; });
+    return amirAudio;
+  }
 
   function maleVoiceFor(selectedLanguage) {
     return voice.rankVoices(synth?.getVoices() || [],selectedLanguage)
@@ -227,7 +251,17 @@ if (typeof document !== "undefined") {
     let deadline;
     try {
       let audio, shapeAt, speed = 1;
-      if (clip) {
+      const maleClip = interviewer === "amir" ? (await loadAmirCatalog())[text] : null;
+      if (version !== audioVersion) return;
+      if (maleClip) {
+        const [start,duration,ipa] = maleClip;
+        const [{wavAudio,mouthTrack},decoded] = await Promise.all([import("./hebrew-tts.mjs"),loadAmirAudio()]);
+        if (version !== audioVersion) return;
+        const pcm = decoded.getChannelData(0).subarray(Math.round(start * decoded.sampleRate),Math.round((start + duration) * decoded.sampleRate));
+        objectAudioUrl = URL.createObjectURL(wavAudio(pcm,decoded.sampleRate));
+        audio = setVoiceSource(objectAudioUrl,rate);
+        shapeAt = mouthTrack(pcm,decoded.sampleRate,ipa);
+      } else if (clip) {
         const script = {
           "voice-he-opening.mp3":"sapru bekatsara al atsmexem veal hanisajon ʃerelavanti latafkid",
           "voice-he-family.mp3":"im noax laxem leʃatef ma hovil larixuk efʃar legalg el dugma mehaavoda",
@@ -240,7 +274,7 @@ if (typeof document !== "undefined") {
           const decoded = await audioContext.decodeAudioData(await response.arrayBuffer());
           if (version !== audioVersion) return;
           const pcm = decoded.getChannelData(0);
-          const pitch = interviewer === "amir" ? 0.87 : 1;
+          const pitch = interviewer === "amir" ? 0.83 : 1;
           speed = 1 / pitch;
           objectAudioUrl = URL.createObjectURL(wavAudio(pcm,Math.round(decoded.sampleRate * pitch)));
           audio = setVoiceSource(objectAudioUrl,rate * speed);
@@ -255,7 +289,7 @@ if (typeof document !== "undefined") {
           new Promise((_,reject) => { deadline = setTimeout(() => reject(new Error("Speech loading timeout")),42000); }),
         ]);
         if (version !== audioVersion) return;
-        const pitchRatio = interviewer === "amir" ? 0.87 : 1;
+        const pitchRatio = interviewer === "amir" ? 0.83 : 1;
         speed = 1 / pitchRatio;
         objectAudioUrl = URL.createObjectURL(wavAudio(pcm,Math.round(sampleRate * pitchRatio)));
         audio = setVoiceSource(objectAudioUrl,speed);
@@ -610,6 +644,8 @@ if (typeof document !== "undefined") {
       if (run !== sessionId) return;
       if (!stream.getAudioTracks().some(track => track.readyState === "live")) throw new Error("missing microphone");
       const session = {stream,audio,capture:null};
+      session.pcm = audio.audioWorklet?.addModule(new URL("./mic-pcm.mjs",location.href))
+        .then(() => true,() => false) ?? Promise.resolve(false);
       session.close = () => {
         session.capture?.(true);
         stream.getTracks().forEach(track => track.stop());
@@ -619,7 +655,8 @@ if (typeof document !== "undefined") {
         if (session === voiceSession) useManual(deviceError(null,"mic"));
       },{once:true}));
       voiceSession = session;
-      void speech.then(({speechTask}) => speechTask("transcript","warmTranscript")).catch(() => {});
+      session.warming = speech.then(({speechTask}) => speechTask("transcript","warmTranscript"))
+        .then(() => { session.transcriberReady = true; },() => {});
     } finally {
       if (voiceSession?.audio !== audio) {
         stream?.getTracks().forEach(track => track.stop());
@@ -642,52 +679,71 @@ if (typeof document !== "undefined") {
     status.textContent = message;
   }
 
-  async function captureAnswer() {
+  async function captureAnswer(listeningMessage = "") {
     const session = voiceSession;
     if (!session || session.capture || !inInterview) return;
     const run = sessionId, position = index;
     const {endOfTurn,spokenCommand} = await conversation;
     if (session !== voiceSession || position !== index || session.capture) return;
     try {
-      const recorder = new MediaRecorder(session.stream);
-      const chunks = [];
       const levels = [];
       const finished = endOfTurn();
       const started = performance.now();
-      let discarded = false, releaseSignal, voiceAt;
+      let voiceAt, closeCapture;
       lastLipMotion = -Infinity;
+      const pcm = await session.pcm;
+      if (session !== voiceSession || position !== index || session.capture) return;
       const reminder = setTimeout(() => {
         status.textContent = phrase("אני מקשיב. אפשר גם לומר ״דלג״ או ״סיימנו״.","I'm listening. You can also say “skip” or “end interview”.");
       },25000);
       session.capture = (discard = false) => {
-        discarded ||= discard;
         clearTimeout(reminder);
-        releaseSignal?.();
-        if (recorder.state === "recording") recorder.stop();
         session.capture = null;
+        closeCapture?.(discard);
       };
       const prompt = questions[position];
-      recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
-      recorder.onerror = () => { if (run === sessionId) useManual(phrase("ההקלטה נכשלה. אפשר להקליד או לנסות תמלול ידני.","Recording failed. You can type or try manual dictation.")); };
-      recorder.onstop = async () => {
-        if (discarded || !chunks.length || run !== sessionId || session !== voiceSession) return;
+      const current = () => run === sessionId && session === voiceSession && position === index;
+      const retry = () => {
+        if (!current()) return;
+        session.retryCount = (session.retryCount || 0) + 1;
+        if (session.retryCount === 1) {
+          void captureAnswer(phrase("התמלול לא הושלם. נסו לענות שוב בקול, בלי ללחוץ.","Transcription did not complete. Try saying your answer again."));
+        } else {
+          session.retryCount = 0;
+          void nextQuestion();
+        }
+      };
+      const submitAudio = async (recording,rate) => {
+        if (!current()) return;
         avatar.dataset.state = "thinking";
         status.textContent = phrase("התשובה נקלטה. מתמלל ומכין שאלת המשך…","Answer captured. Transcribing and preparing the next question…");
         audioSegments.push({prompt,levels});
         try {
-          const [{transcribeLocally},{speechTask}] = await Promise.all([import("./local-speech.mjs"),speech]);
+          const [{transcribeLocally,resampleVoice,recognizeSamples},{speechTask}] = await Promise.all([import("./local-speech.mjs"),speech]);
+          const model = async (samples,locale) => {
+            try {
+              const copy = samples.slice();
+              return await bounded(speechTask("transcript","transcribe",{samples:copy,language:locale},[copy.buffer]),
+                session.transcriberReady ? 10000 : 32000);
+            } catch (error) {
+              if (error.message === "Operation timed out") throw error;
+              return bounded(recognizeSamples(samples,locale),24000);
+            }
+          };
           let duration = 0;
-          const audio = new Blob(chunks,{type:recorder.mimeType});
-          const inWorker = (samples,language) => speechTask("transcript","transcribe",{samples,language},[samples.buffer]);
-          const text = await bounded(transcribeLocally(audio,language,undefined,seconds => { duration = seconds; },inWorker),95000);
-          if (run !== sessionId || session !== voiceSession || position !== index) return;
+          let text;
+          if (rate) {
+            const samples = resampleVoice(recording,rate);
+            duration = samples.length / 16000;
+            text = duration ? (await model(samples,language)).text.trim() : "";
+          } else {
+            text = await transcribeLocally(recording,language,undefined,seconds => { duration = seconds; },model);
+          }
+          if (!current()) return;
           const command = spokenCommand(text);
           if (command === "finish") { review(); return; }
-          if (command !== "skip" && !text) {
-            void captureAnswer();
-            status.textContent = phrase("לא נקלטו מילים ברורות. נסו לומר את התשובה שוב.","No clear words were detected. Please try answering again.");
-            return;
-          }
+          if (command !== "skip" && !text) { retry(); return; }
+          session.retryCount = 0;
           if (command !== "skip") {
             answer.value = text.slice(0,answer.maxLength);
             answers[position] = answer.value;
@@ -698,23 +754,56 @@ if (typeof document !== "undefined") {
             listeningSeconds += seconds;
           }
           await nextQuestion();
-        } catch {
-          if (run === sessionId) useManual(phrase("התמלול המקומי לא הסתיים. אפשר להמשיך בהקלדה או באמצעות תמלול הדפדפן.",
-            "On-device transcription did not finish. Continue by typing or using browser dictation."));
-        }
+        } catch { retry(); }
       };
-      status.textContent = phrase("תורכם לדבר. אמשיך אחרי שתסיימו.","Your turn. I'll continue when you finish speaking.");
-      avatar.dataset.state = "listening";
-      recorder.start(1000);
-      releaseSignal = collectSignal(session.stream,session.audio,level => {
+      const checkLevel = level => {
+        if (!session.capture) return;
         const now = performance.now();
         levels.push(level);
-        if (!voiceAt && level >= 0.0055) voiceAt = now;
+        if (!voiceAt && level >= 0.0055) {
+          voiceAt = now;
+          avatar.dataset.engaged = "true";
+        }
         if (finished(level,now,lastLipMotion) || now - started > 120000) {
           session.capture?.(!voiceAt);
           if (!voiceAt) void captureAnswer();
         }
-      });
+      };
+      if (pcm) {
+        const node = new AudioWorkletNode(session.audio,"interview-input",{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1]});
+        const source = session.audio.createMediaStreamSource(session.stream);
+        const chunks = [];
+        node.port.onmessage = ({data:samples}) => {
+          const rms = Math.sqrt(samples.reduce((sum,sample) => sum + sample * sample,0) / samples.length);
+          if (voiceAt || rms >= 0.0055) chunks.push(samples);
+          else chunks.splice(0,Infinity,samples);
+          checkLevel(rms);
+        };
+        source.connect(node).connect(session.audio.destination);
+        closeCapture = discard => {
+          source.disconnect();
+          node.disconnect();
+          node.port.close();
+          if (!discard) void submitAudio(chunks,session.audio.sampleRate);
+        };
+      } else {
+        const recorder = new MediaRecorder(session.stream);
+        const chunks = [];
+        let discarded = false;
+        recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
+        recorder.onstop = () => { if (!discarded) void submitAudio(new Blob(chunks,{type:recorder.mimeType})); };
+        recorder.onerror = () => { session.capture?.(true); retry(); };
+        recorder.start(1000);
+        const releaseSignal = collectSignal(session.stream,session.audio,checkLevel);
+        closeCapture = discard => {
+          discarded = discard;
+          releaseSignal();
+          if (recorder.state === "recording") recorder.stop();
+        };
+      }
+      status.textContent = listeningMessage || phrase("תורכם לדבר. אמשיך אחרי שתסיימו.","Your turn. I'll continue when you finish speaking.");
+      avatar.dataset.state = "listening";
+      delete avatar.dataset.engaged;
     } catch {
       if (run === sessionId) useManual(phrase("לא ניתן להפעיל שיחה אוטומטית כאן.","Automatic conversation could not start here."));
     }
@@ -945,8 +1034,15 @@ if (typeof document !== "undefined") {
     get("previous").disabled = index === 0;
     get("next").hidden = index >= (preview ? 14 : 4);
     show("interview");
-    question.focus();
-    readAloud();
+    question.focus({preventScroll:true});
+    if (index === 0) get("interview").scrollIntoView({block:"start",behavior:"instant"});
+    if (automatic && index > 0 && avatar.dataset.reaction !== "neutral") {
+      avatar.dataset.state = "thinking";
+      const run = sessionId, position = index;
+      setTimeout(() => {
+        if (run === sessionId && position === index) readAloud();
+      },320);
+    } else readAloud();
   }
 
   function responseFeedback(prompt, response) {

@@ -1,0 +1,62 @@
+{
+  "שלום, נעים להכיר. נתחיל בשאלה קצרה על הניסיון שלכם.": [
+    0.0,
+    4.458231,
+    "ʃalom naim lehakir natxil beʃeela ktsara al hanisajon ʃelaxem"
+  ],
+  "ספרו בקצרה על עצמכם ועל הניסיון שרלוונטי לתפקיד.": [
+    4.708231,
+    4.667211,
+    "sapru bekatsara al atsmexem veal hanisajon ʃerelavanti latafkid"
+  ],
+  "תוכלו לתאר מקרה אחד ספציפי, מה עשיתם בו בעצמכם ומה קרה בסוף?": [
+    9.625442,
+    4.94585,
+    "tuxlu letaer mikre exad spetsifi ma asitem bo beatsmexem uma kara basof"
+  ],
+  "למה התפקיד הזה מעניין אתכם?": [
+    14.821293,
+    2.438095,
+    "lama hatafkid haze meanjen etxem"
+  ],
+  "ספרו על בעיה מורכבת שפתרתם. מה עשיתם ומה הייתה התוצאה?": [
+    17.509388,
+    4.318912,
+    "sapru al beaja murkevet ʃepatartem ma asitem uma hajta hatotsaa"
+  ],
+  "איך אתם מחליטים מה לעשות קודם כשיש כמה משימות דחופות?": [
+    22.078299,
+    4.109932,
+    "ex atem maxlitim ma laasot kodem kʃejeʃ kama mesimot dxufot"
+  ],
+  "אילו שאלות תרצו לשאול את המראיין?": [
+    26.438231,
+    2.856054,
+    "elu ʃeelot tirtsu liʃol et hameraajen"
+  ],
+  "ספרו על אי הסכמה בצוות ואיך התמודדתם איתה.": [
+    29.544286,
+    3.691973,
+    "sapru al i haskama batsevet veex hitmodadetem ita"
+  ],
+  "הבנתי מה עשיתם. מה השתנה בעקבות הפעולה, ואיך ידעתם שהיא הצליחה?": [
+    33.486259,
+    4.806531,
+    "hevanti ma asitem ma hiʃtana beikvot hapeula veex jedatem ʃehi hitslixa"
+  ],
+  "איזה ממצא היה גורם לכם לשנות את הצעד הראשון שתיארתם?": [
+    38.542789,
+    4.318912,
+    "eze mimtsa haja gorem laxem leʃanot et hatsaad hariʃon ʃeteartem"
+  ],
+  "אם נוח לכם לשתף, מה הוביל לריחוק? אפשר גם לבחור דוגמה אחרת שממחישה איך התמודדתם עם קשר מורכב.": [
+    43.111701,
+    7.523265,
+    "im noax laxem leʃatef ma hovil larixuk efʃar gam livxor dugma axeret ʃemamxiʃa ex hitmodadetem im keʃer murkav"
+  ],
+  "תודה.": [
+    50.884966,
+    1.253878,
+    "toda"
+  ]
+}

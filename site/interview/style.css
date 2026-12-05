@@ -55,3 +55,15 @@
 .avatar[data-state=speaking] .portrait-face,.avatar[data-state=speaking] .mouth-layer{animation:portrait-drift 4s ease-in-out infinite}
 @keyframes portrait-drift{0%,100%{transform:scale(1.012) translateY(.2%)}50%{transform:scale(1.025) translateY(-.25%)}}
 @media(prefers-reduced-motion:reduce){.avatar[data-state=speaking] .portrait-face{animation:none}.avatar .mouth-layer{display:none}}
+
+#interview{scroll-margin-top:.75rem}
+.avatar .interviewer.portrait{width:min(100%,520px);overflow:visible;transform:scale(1.025);transition:transform 450ms cubic-bezier(.18,.7,.25,1)}
+.avatar[data-state] .portrait-face{background-position:0% var(--actor-top)}
+.avatar[data-state=listening][data-engaged=true] .interviewer{transform:scale(1.046) translateY(-.8%) rotate(-.9deg)}
+.avatar[data-state=thinking][data-reaction=curious] .interviewer{transform:scale(1.051) rotate(1.35deg)}
+.avatar[data-state=thinking][data-reaction=attentive] .interviewer{transform:scale(1.041) translateY(.6%) rotate(-1.1deg)}
+.avatar[data-state=thinking][data-reaction=consider] .interviewer{transform:scale(1.045) translateY(.9%) rotate(.5deg)}
+.avatar[data-state=thinking][data-reaction=nod] .interviewer{animation:interview-nod .65s ease-in-out}
+@keyframes interview-nod{0%,100%{transform:scale(1.025)}42%{transform:scale(1.044) translateY(1.05%) rotate(.4deg)}}
+.avatar .mouth-layer{transition:opacity 70ms ease-out}
+@media(prefers-reduced-motion:reduce){.avatar .interviewer.portrait{transform:none;transition:none;animation:none}}
