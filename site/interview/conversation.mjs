@@ -1,16 +1,39 @@
-export function endOfTurn({ minimumSpeech = 500, silence = 2600 } = {}) {
+export function endOfTurn({ minimumSpeech = 300, silence = 2400 } = {}) {
   let heard = 0;
   let lastVoice = null;
   let noise = 0.003;
-  return (level, now) => {
-    const aboveNoise = level >= Math.max(0.009, noise * 2.8);
+  let previous = 0;
+  let stableTicks = 0;
+  return (level, now, lastLipMotion = -Infinity) => {
+    stableTicks = Math.abs(level - previous) < Math.max(0.0015,level * 0.14) ? stableTicks + 1 : 0;
+    previous = level;
+    if (stableTicks > 8) noise += (Math.min(level,0.12) - noise) * 0.28;
+    const aboveNoise = level >= Math.max(0.0055, noise * 2.25);
     if (aboveNoise) {
       heard += 100;
       lastVoice = now;
     } else if (heard < minimumSpeech) {
       noise = noise * 0.97 + Math.min(level,0.012) * 0.03;
     }
-    return heard >= minimumSpeech && now - lastVoice >= silence;
+    const quiet = now - lastVoice;
+    return heard >= minimumSpeech && quiet >= silence &&
+      (now - lastLipMotion >= 600 || quiet >= silence + 550);
+  };
+}
+
+export function lipMovement() {
+  let previous;
+  let activeUntil = -Infinity;
+  return (measurement, now) => {
+    if (!measurement) {
+      previous = undefined;
+      activeUntil = -Infinity;
+      return activeUntil;
+    }
+    if (previous && (Math.abs(measurement.gap - previous.gap) >= 0.024 ||
+      Math.abs(measurement.width - previous.width) >= 0.035)) activeUntil = now;
+    previous = measurement;
+    return activeUntil;
   };
 }
 

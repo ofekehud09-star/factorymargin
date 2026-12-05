@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {endOfTurn,reactionFor,spokenCommand} from "../site/interview/conversation.mjs";
+import {endOfTurn,lipMovement,reactionFor,spokenCommand} from "../site/interview/conversation.mjs";
 import {mouthTrack} from "../site/interview/hebrew-tts.mjs";
 import {wordReport} from "../site/interview/word-report.mjs";
 
@@ -10,8 +10,19 @@ test("a natural pause preserves a turn while sustained quiet after speech ends i
   for (let now = 10000; now < 10700; now += 100) assert.equal(detect(0.04,now),false);
   assert.equal(detect(0.003,12000),false);
   assert.equal(detect(0.04,12400),false);
-  assert.equal(detect(0.003,14900),false);
-  assert.equal(detect(0.003,15000),true);
+  assert.equal(detect(0.003,14700),false);
+  assert.equal(detect(0.003,14800),true);
+});
+
+test("recent camera mouth motion briefly delays, but cannot stall, the mic endpoint", () => {
+  const monitor = lipMovement();
+  assert.equal(monitor({gap:0.05,width:0.6},0),-Infinity);
+  assert.equal(monitor({gap:0.10,width:0.6},200),200);
+  assert.equal(monitor(null,210),-Infinity);
+  const detect = endOfTurn();
+  [0,100,200,300].forEach(time => detect(0.03,time));
+  assert.equal(detect(0.001,2700,2650),false);
+  assert.equal(detect(0.001,3250,3240),true);
 });
 
 test("voice commands do not interrupt answers that merely mention an ending", () => {

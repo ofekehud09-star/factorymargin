@@ -39,3 +39,19 @@
 .avatar[data-state=speaking][data-mouth=teeth] .portrait-face{--pose-y:var(--actor-bottom)}
 .avatar[data-state=listening] .portrait-face{transition:filter .25s}
 @media(prefers-reduced-motion:reduce){.avatar[data-state=speaking][data-mouth] .portrait-face{background-position:0% var(--actor-top)}}
+
+.avatar .interviewer.portrait{isolation:isolate}
+.avatar[data-state=speaking][data-mouth] .portrait-face{background-position:0% var(--actor-top)}
+.avatar[data-state=idle][data-reaction=curious] .portrait-face{--pose-x:50%;--pose-y:var(--actor-bottom)}
+.mouth-layer{position:absolute;inset:0;pointer-events:none;background-image:url("interviewers-office.jpg");background-size:300% 400%;background-repeat:no-repeat;opacity:0;transition:opacity 55ms linear;mask-image:radial-gradient(ellipse 14% 13% at 50% 37%,black 48%,transparent 95%)}
+.avatar[data-person=amir] .mouth-layer{mask-image:radial-gradient(ellipse 15% 13% at 49% 37%,black 48%,transparent 95%)}
+.mouth-open{background-position:50% var(--actor-top)}
+.mouth-round{background-position:100% var(--actor-top)}
+.mouth-teeth{background-position:0% var(--actor-bottom)}
+.avatar[data-state=speaking][data-mouth=open] .mouth-open,
+.avatar[data-state=speaking][data-mouth=round] .mouth-round,
+.avatar[data-state=speaking][data-mouth=teeth] .mouth-teeth{opacity:1}
+.avatar .portrait-face,.avatar .mouth-layer{transform-origin:50% 75%}
+.avatar[data-state=speaking] .portrait-face,.avatar[data-state=speaking] .mouth-layer{animation:portrait-drift 4s ease-in-out infinite}
+@keyframes portrait-drift{0%,100%{transform:scale(1.012) translateY(.2%)}50%{transform:scale(1.025) translateY(-.25%)}}
+@media(prefers-reduced-motion:reduce){.avatar[data-state=speaking] .portrait-face{animation:none}.avatar .mouth-layer{display:none}}

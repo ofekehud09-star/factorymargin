@@ -106,6 +106,14 @@ if (typeof document !== "undefined") {
   let automatic = false, voiceSession, motionFrame, recordAll = null, savedRecording = null;
   let interviewer = "noa";
   const conversation = import("./conversation.mjs");
+  const speech = import("./speech-client.mjs");
+  const reusablePlayer = new Audio();
+  let lastLipMotion = -Infinity;
+
+  function maleVoiceFor(selectedLanguage) {
+    return voice.rankVoices(synth?.getVoices() || [],selectedLanguage)
+      .find(candidate => /\b(male|guy|david|daniel|james|ryan|mark|alex|tom|matan|avri|asaf|brian|arthur|aaron)\b/i.test(candidate.name));
+  }
 
   const requestMedia = constraints => {
     if (!navigator.mediaDevices?.getUserMedia) throw new Error("media-unavailable");
@@ -167,7 +175,7 @@ if (typeof document !== "undefined") {
     utterance.lang = voice.speechLocale(selectedLanguage);
     const rate = Number(get("interviewer-rate").value);
     utterance.rate = rate;
-    const maleVoice = matching.find(candidate => /\b(male|guy|david|daniel|james|ryan|mark|alex|tom|matan|brian|arthur|aaron)\b/i.test(candidate.name));
+    const maleVoice = maleVoiceFor(selectedLanguage);
     const best = matching.find(candidate => candidate.voiceURI === voiceSelect.value) ||
       (interviewer === "amir" && maleVoice) || matching[0];
     if (interviewer === "amir" && !maleVoice) utterance.pitch = 0.75;
@@ -191,7 +199,17 @@ if (typeof document !== "undefined") {
   }
 
   function prefersHebrewVoice(selectedLanguage) {
+    if (interviewer === "amir" && !voiceSelect.value && maleVoiceFor(selectedLanguage)) return false;
     return selectedLanguage === "he" && (!voiceSelect.value || voiceSelect.value === "noa-local");
+  }
+
+  function setVoiceSource(source,rate) {
+    reusablePlayer.onerror = null;
+    reusablePlayer.onended = null;
+    reusablePlayer.src = source;
+    reusablePlayer.playbackRate = rate;
+    reusablePlayer.preservesPitch = true;
+    return reusablePlayer;
   }
 
   async function playHebrew(text, output, animate, clip = "", onDone = () => {}) {
@@ -222,29 +240,25 @@ if (typeof document !== "undefined") {
           const decoded = await audioContext.decodeAudioData(await response.arrayBuffer());
           if (version !== audioVersion) return;
           const pcm = decoded.getChannelData(0);
-          const pitch = interviewer === "amir" ? 0.78 : 1;
+          const pitch = interviewer === "amir" ? 0.87 : 1;
           speed = 1 / pitch;
           objectAudioUrl = URL.createObjectURL(wavAudio(pcm,Math.round(decoded.sampleRate * pitch)));
-          audio = new Audio(objectAudioUrl);
-          audio.playbackRate = rate * speed;
-          audio.preservesPitch = true;
+          audio = setVoiceSource(objectAudioUrl,rate * speed);
           shapeAt = mouthTrack(pcm,decoded.sampleRate,script[clip]);
         } finally {
           void audioContext.close().catch(() => {});
         }
       } else {
-        const {synthesizeHebrew,wavAudio,mouthTrack} = await import("./hebrew-tts.mjs");
+        const [{synthesizeHebrew,wavAudio,mouthTrack},{speechTask}] = await Promise.all([import("./hebrew-tts.mjs"),speech]);
         const {pcm,sampleRate,ipa} = await Promise.race([
-          synthesizeHebrew(text,rate),
-          new Promise((_,reject) => { deadline = setTimeout(() => reject(new Error("Speech loading timeout")),75000); }),
+          speechTask("voice","voice",{text,rate}).catch(() => synthesizeHebrew(text,rate)),
+          new Promise((_,reject) => { deadline = setTimeout(() => reject(new Error("Speech loading timeout")),42000); }),
         ]);
         if (version !== audioVersion) return;
-        const pitchRatio = interviewer === "amir" ? 0.78 : 1;
+        const pitchRatio = interviewer === "amir" ? 0.87 : 1;
         speed = 1 / pitchRatio;
         objectAudioUrl = URL.createObjectURL(wavAudio(pcm,Math.round(sampleRate * pitchRatio)));
-        audio = new Audio(objectAudioUrl);
-        audio.preservesPitch = true;
-        audio.playbackRate = speed;
+        audio = setVoiceSource(objectAudioUrl,speed);
         shapeAt = mouthTrack(pcm,sampleRate,ipa);
       }
       neuralAudio = audio;
@@ -429,6 +443,7 @@ if (typeof document !== "undefined") {
     clearTimeout(cameraAccessTimeout);
     cameraSession?.abort();
     cameraSession = null;
+    lastLipMotion = -Infinity;
     camera.hidden = true;
     get("enable-camera").hidden = false;
     get("disable-camera").hidden = true;
@@ -478,6 +493,12 @@ if (typeof document !== "undefined") {
         clearTimeout(cameraAccessTimeout);
         if (cameraSession === controller) cameraStatus.textContent =
           phrase("המצלמה פועלת. מודל התנוחה נטען…","Camera is on. Loading the posture model…");
+        void conversation.then(({lipMovement}) => {
+          const monitor = lipMovement();
+          return presence.observeLips(camera,(frame,now) => {
+            lastLipMotion = monitor(frame,now);
+          },controller.signal,() => automatic && avatar.dataset.state === "listening");
+        }).catch(() => {});
       }});
     } catch (error) {
       failed({error});
@@ -598,7 +619,7 @@ if (typeof document !== "undefined") {
         if (session === voiceSession) useManual(deviceError(null,"mic"));
       },{once:true}));
       voiceSession = session;
-      void import("./local-speech.mjs").then(module => module.getTranscriber()).catch(() => {});
+      void speech.then(({speechTask}) => speechTask("transcript","warmTranscript")).catch(() => {});
     } finally {
       if (voiceSession?.audio !== audio) {
         stream?.getTracks().forEach(track => track.stop());
@@ -634,6 +655,7 @@ if (typeof document !== "undefined") {
       const finished = endOfTurn();
       const started = performance.now();
       let discarded = false, releaseSignal, voiceAt;
+      lastLipMotion = -Infinity;
       const reminder = setTimeout(() => {
         status.textContent = phrase("אני מקשיב. אפשר גם לומר ״דלג״ או ״סיימנו״.","I'm listening. You can also say “skip” or “end interview”.");
       },25000);
@@ -650,13 +672,14 @@ if (typeof document !== "undefined") {
       recorder.onstop = async () => {
         if (discarded || !chunks.length || run !== sessionId || session !== voiceSession) return;
         avatar.dataset.state = "thinking";
-        status.textContent = phrase("מתמלל את התשובה במכשיר…","Transcribing your answer on this device…");
+        status.textContent = phrase("התשובה נקלטה. מתמלל ומכין שאלת המשך…","Answer captured. Transcribing and preparing the next question…");
         audioSegments.push({prompt,levels});
         try {
-          const {transcribeLocally} = await import("./local-speech.mjs");
+          const [{transcribeLocally},{speechTask}] = await Promise.all([import("./local-speech.mjs"),speech]);
           let duration = 0;
           const audio = new Blob(chunks,{type:recorder.mimeType});
-          const text = await bounded(transcribeLocally(audio,language,undefined,seconds => { duration = seconds; }),95000);
+          const inWorker = (samples,language) => speechTask("transcript","transcribe",{samples,language},[samples.buffer]);
+          const text = await bounded(transcribeLocally(audio,language,undefined,seconds => { duration = seconds; },inWorker),95000);
           if (run !== sessionId || session !== voiceSession || position !== index) return;
           const command = spokenCommand(text);
           if (command === "finish") { review(); return; }
@@ -686,8 +709,8 @@ if (typeof document !== "undefined") {
       releaseSignal = collectSignal(session.stream,session.audio,level => {
         const now = performance.now();
         levels.push(level);
-        if (!voiceAt && level >= 0.009) voiceAt = now;
-        if (finished(level,now) || now - started > 120000) {
+        if (!voiceAt && level >= 0.0055) voiceAt = now;
+        if (finished(level,now,lastLipMotion) || now - started > 120000) {
           session.capture?.(!voiceAt);
           if (!voiceAt) void captureAnswer();
         }
@@ -1114,6 +1137,9 @@ if (typeof document !== "undefined") {
       }
       if (run !== sessionId) return;
       get("archive-audio").disabled = false;
+    }
+    if (automatic && prefersHebrewVoice(language)) {
+      void speech.then(({speechTask}) => speechTask("voice","warmVoice")).catch(() => {});
     }
     if (preview && automatic && !cameraSession) void startCamera();
     deadline = Date.now() + (preview ? 2400000 : 300000);

@@ -31,6 +31,10 @@ function getEngine() {
   return engine;
 }
 
+export async function prepareHebrewVoice() {
+  await getEngine();
+}
+
 function topIndex(tensor, row, allowed) {
   const width = tensor.dims.at(-1);
   const offset = row * width;

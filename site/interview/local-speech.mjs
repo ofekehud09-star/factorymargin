@@ -12,7 +12,7 @@ export async function getTranscriber() {
   return loading;
 }
 
-export async function transcribeLocally(blob, language, progress = () => {}, onDuration = () => {}) {
+export async function transcribeLocally(blob, language, progress = () => {}, onDuration = () => {}, task) {
   const context = new AudioContext();
   try {
     progress("Decoding audio");
@@ -26,9 +26,9 @@ export async function transcribeLocally(blob, language, progress = () => {}, onD
     source.start();
     const rendered = await offline.startRendering();
     progress("Loading Hebrew-capable transcription model");
-    const transcribe = await getTranscriber();
     progress("Transcribing");
-    const result = await transcribe(rendered.getChannelData(0),{
+    const samples = rendered.getChannelData(0);
+    const result = task ? await task(samples,language) : await (await getTranscriber())(samples,{
       language:language === "he" ? "hebrew" : "english",task:"transcribe",chunk_length_s:20,stride_length_s:3,
     });
     return result.text.trim();

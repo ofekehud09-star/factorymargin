@@ -1,5 +1,34 @@
 const sdk = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21";
 const poseModel = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task";
+const faceModel = "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
+
+export function mouthMeasurement(landmarks) {
+  const points = [13,14,61,291,33,263].map(index => landmarks?.[index]);
+  if (points.some(point => !point)) return null;
+  const distance = (a,b) => Math.hypot(a.x - b.x,a.y - b.y);
+  const [upper,lower,left,right,eyeLeft,eyeRight] = points;
+  const mouth = distance(left,right);
+  const eyes = distance(eyeLeft,eyeRight);
+  return mouth > 0.035 && eyes > 0.06 ? {gap:distance(upper,lower) / mouth,width:mouth / eyes} : null;
+}
+
+export async function observeLips(video, onFrame, signal, enabled) {
+  const {FilesetResolver, FaceLandmarker} = await import(sdk + "/vision_bundle.mjs");
+  const assets = await FilesetResolver.forVisionTasks(sdk + "/wasm");
+  const tracker = await FaceLandmarker.createFromOptions(assets,{
+    baseOptions:{modelAssetPath:faceModel,delegate:"CPU"},runningMode:"VIDEO",numFaces:1,
+  });
+  if (signal.aborted) { tracker.close(); return; }
+  let lastFrame = -1;
+  const timer = setInterval(() => {
+    if (!enabled() || video.readyState < 2 || lastFrame === video.currentTime) return;
+    lastFrame = video.currentTime;
+    const now = performance.now();
+    try { onFrame(mouthMeasurement(tracker.detectForVideo(video,now).faceLandmarks[0]),now); }
+    catch { onFrame(null,now); }
+  },115);
+  signal.addEventListener("abort",() => { clearInterval(timer); tracker.close(); },{once:true});
+}
 
 export function frameObservation(landmarks, aspect) {
   const [nose, left, right] = [landmarks?.[0], landmarks?.[11], landmarks?.[12]];
