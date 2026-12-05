@@ -165,6 +165,7 @@ export function mouthTrack(pcm,sampleRate,ipa) {
     levels.push(Math.sqrt(squares / samples));
   }
   const gate = Math.max(0.008,Math.max(...levels) * 0.09);
+  const peak = Math.max(gate * 3,levels.slice().sort((left,right) => left - right)[Math.floor(levels.length * 0.86)] || 0);
   const phones = Array.from(ipa).filter(char => /[\p{L}]/u.test(char)).map(char => {
     if (/[pmb]/u.test(char)) return ["closed",0.65];
     if (/[uow]/u.test(char)) return ["round",1.45];
@@ -183,5 +184,11 @@ export function mouthTrack(pcm,sampleRate,ipa) {
     while (boundary < target && pointer + 1 < phones.length) boundary += phones[++pointer][1];
     return phones[pointer]?.[0] || "open";
   });
-  return time => frames[Math.floor(time / step)] || "closed";
+  const shapeAt = time => frames[Math.floor(time / step)] || "closed";
+  shapeAt.strengthAt = time => {
+    const index = Math.floor(time / step);
+    const level = levels[index] || 0;
+    return Math.min(1,0.38 + 0.62 * Math.sqrt(level / peak));
+  };
+  return shapeAt;
 }

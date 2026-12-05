@@ -36,6 +36,18 @@ test("The interviewer answers the candidate, repeats the prompt, and changes top
   assert.equal(trimTurn(new Float32Array(48000),1400).length,29760);
 });
 
+test("A greeting followed by a social question gets a reply with or without ASR punctuation", () => {
+  const he = {language:"he",interviewer:"noa",prompt:"ספרו על עצמכם."};
+  for (const text of ["היי, מה שלומך?", "היי מה שלומך", "שלום מהשלומך", "הי מה שלומכם"]) {
+    assert.deepEqual(candidateReply(text,he),{
+      speech:"שלומי טוב, תודה ששאלתם. נעים להכיר.",type:"reply",
+    });
+  }
+  assert.match(candidateReply("היי",he).speech,/מקשיבה/);
+  assert.match(candidateReply("Hi how are you",{language:"en"}).speech,/doing well/);
+  assert.equal(candidateReply("היי אני מפתח ועובד בתוכנה",he),null);
+});
+
 test("voice commands do not interrupt answers that merely mention an ending", () => {
   assert.equal(spokenCommand("סיימנו!"),"finish");
   assert.equal(spokenCommand("next question."),"skip");

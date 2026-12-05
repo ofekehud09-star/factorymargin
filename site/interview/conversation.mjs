@@ -28,11 +28,20 @@ export function trimTurn(samples,quietMs,sampleRate = 16000) {
   return samples.subarray(0,Math.max(Math.min(samples.length,sampleRate / 2),samples.length - trim));
 }
 
-export function candidateReply(text,{language,role = "",job = "",prompt,preview}) {
+export function candidateReply(text,{language,role = "",job = "",prompt,preview,interviewer}) {
   const say = (he,en) => language === "he" ? he : en;
   const clean = text.trim().toLowerCase().replace(/[״"'׳’]|־/g," ").replace(/^מה(?=הדרישות|התפקיד|השכר|ההבדל)/u,"מה ");
   const opening = clean.split(/[.!?؟]/)[0].trim();
   const reply = speech => ({speech,type:"reply"});
+  const casual = clean.replace(/[\p{P}\s]+/gu," ").trim();
+  if (/^(?:(?:היי|הי|שלום|אהלן|הלו) )?(?:מה ?שלומ(?:ך|כם|כן)|מה המצב|מה ?נשמע|איך הולך)(?: היום)?$/u.test(casual) ||
+      /^(?:(?:hi|hey|hello) )?(?:how are you|how s it going|what s up)(?: today)?$/u.test(casual))
+    return reply(say("שלומי טוב, תודה ששאלתם. נעים להכיר.","I'm doing well, thanks for asking. Nice to meet you."));
+  if (/^(?:היי|הי|שלום|אהלן|הלו|בוקר טוב|ערב טוב|hi|hey|hello|good morning|good evening)$/u.test(casual))
+    return reply(say(interviewer === "noa" ? "היי, נעים להכיר. אני מקשיבה." : "היי, נעים להכיר. אני מקשיב.",
+      "Hi, nice to meet you. I'm listening."));
+  if (/^(?:(?:אתה|את|אתם) )?שומע(?:ת|ים)? אותי$/u.test(casual) || /^can you hear me$/u.test(casual))
+    return reply(say("כן, הדיבור שלכם נקלט. אפשר להמשיך בקול.", "Yes, your voice came through. You can keep speaking."));
   if (/(?:לחזור על|תחזור על|תחזרי על|לא שמעתי|repeat (?:that|the question)|say (?:that|it) again)/u.test(opening))
     return {speech:prompt,type:"repeat"};
   if (/(?:לא הבנתי|מה הכוונה|למה התכוונת|אפשר להסביר|תסבירו? את השאלה|clarify|what do you mean|i don.t understand)/u.test(opening))

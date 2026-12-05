@@ -1,0 +1,66 @@
+{
+  "noa": {
+    "שלומי טוב, תודה ששאלתם. נעים להכיר.": [
+      0.0,
+      3.622313,
+      "ʃlomi tov, toda ʃeʃealtem. naim lehakir."
+    ],
+    "היי, נעים להכיר. אני מקשיבה.": [
+      3.862313,
+      2.995374,
+      "haj, naim lehakir. ani makʃiva."
+    ],
+    "תודה, נעים להכיר.": [
+      7.097687,
+      2.020136,
+      "toda, naim lehakir."
+    ],
+    "שלום, נעים להכיר. נתחיל בשאלה קצרה על הניסיון שלכם.": [
+      9.357823,
+      5.15483,
+      "ʃalom, naim lehakir. natxil beʃeela ktsara al hanisajon ʃelaxem."
+    ],
+    "ספרו בקצרה על עצמכם ועל הניסיון שרלוונטי לתפקיד.": [
+      14.752653,
+      4.736871,
+      "sapru bekatsara al atsmexem veal hanisajon ʃerelavanti latafkid."
+    ],
+    "תוכלו לתאר מקרה אחד ספציפי, מה עשיתם בו בעצמכם ומה קרה בסוף?": [
+      19.729524,
+      5.36381,
+      "tuxlu letaer mikre exad spetsifi, ma asitem bo beatsmexem uma kara basof?"
+    ],
+    "למה התפקיד הזה מעניין אתכם?": [
+      25.333333,
+      2.438095,
+      "lama hatafkid haze meanjen etxem?"
+    ],
+    "ספרו על בעיה מורכבת שפתרתם. מה עשיתם ומה הייתה התוצאה?": [
+      28.011429,
+      4.736871,
+      "sapru al beaja murkevet ʃepatartem. ma asitem uma hajta hatotsaa?"
+    ],
+    "הבנתי מה עשיתם. מה השתנה בעקבות הפעולה, ואיך ידעתם שהיא הצליחה?": [
+      32.988299,
+      5.572789,
+      "hevanti ma asitem. ma hiʃtana beikvot hapeula, veex jedatem ʃehi hitslixa?"
+    ]
+  },
+  "amir": {
+    "שלומי טוב, תודה ששאלתם. נעים להכיר.": [
+      38.801088,
+      3.622313,
+      "ʃlomi tov, toda ʃeʃealtem. naim lehakir."
+    ],
+    "היי, נעים להכיר. אני מקשיב.": [
+      42.663401,
+      2.995374,
+      "haj, naim lehakir. ani makʃiv."
+    ],
+    "תודה, נעים להכיר.": [
+      45.898776,
+      2.089796,
+      "toda, naim lehakir."
+    ]
+  }
+}

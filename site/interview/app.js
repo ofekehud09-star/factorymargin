@@ -105,12 +105,11 @@ if (typeof document !== "undefined") {
   let neuralAudio = null, objectAudioUrl = "", audioVersion = 0;
   let automatic = false, voiceSession, motionFrame, recordAll = null, savedRecording = null;
   let interviewer = "noa";
-  const conversation = import("./conversation.mjs?v=20261205-dialogue");
+  const conversation = import("./conversation.mjs?v=20261205-voices");
   const speech = import("./speech-client.mjs");
   const reusablePlayer = new Audio();
   let lastLipMotion = -Infinity;
-  let amirCatalog;
-  let amirAudio;
+  const voiceCatalogs = new Map(), voiceAudio = new Map();
   let transcriptWarm;
 
   function prepareTranscript() {
@@ -119,26 +118,26 @@ if (typeof document !== "undefined") {
     return transcriptWarm;
   }
 
-  function loadAmirCatalog() {
-    amirCatalog ??= fetch("amir-he.json").then(response => {
+  function loadVoiceCatalog(pack) {
+    if (!voiceCatalogs.has(pack)) voiceCatalogs.set(pack,fetch(pack + ".json").then(response => {
       if (!response.ok) throw new Error("Voice catalog unavailable");
       return response.json();
-    }).catch(() => ({}));
-    return amirCatalog;
+    }).catch(() => { voiceCatalogs.delete(pack); return {}; }));
+    return voiceCatalogs.get(pack);
   }
 
-  function loadAmirAudio() {
-    amirAudio ??= (async () => {
+  function loadVoiceAudio(pack) {
+    if (!voiceAudio.has(pack)) voiceAudio.set(pack,(async () => {
       const context = new AudioContext();
       try {
-        const response = await fetch("amir-he.mp3");
+        const response = await fetch(pack + ".mp3");
         if (!response.ok) throw new Error("Voice recordings unavailable");
         return await context.decodeAudioData(await response.arrayBuffer());
       } finally {
         void context.close().catch(() => {});
       }
-    })().catch(error => { amirAudio = undefined; throw error; });
-    return amirAudio;
+    })().catch(error => { voiceAudio.delete(pack); throw error; }));
+    return voiceAudio.get(pack);
   }
 
   function maleVoiceFor(selectedLanguage) {
@@ -221,6 +220,7 @@ if (typeof document !== "undefined") {
     audioVersion++;
     cancelAnimationFrame(motionFrame);
     delete avatar.dataset.mouth;
+    avatar.style.removeProperty("--mouth-strength");
     if (neuralAudio instanceof HTMLAudioElement) neuralAudio.pause();
     neuralAudio = null;
     if (objectAudioUrl) {
@@ -258,11 +258,13 @@ if (typeof document !== "undefined") {
     let deadline;
     try {
       let audio, shapeAt, speed = 1;
-      const maleClip = interviewer === "amir" ? (await loadAmirCatalog())[text] : null;
+      const packName = "conversation-he";
+      const current = (await loadVoiceCatalog(packName))[interviewer]?.[text];
+      const recorded = current || (interviewer === "amir" ? (await loadVoiceCatalog("amir-he"))[text] : null);
       if (version !== audioVersion) return;
-      if (maleClip) {
-        const [start,duration,ipa] = maleClip;
-        const [{wavAudio,mouthTrack},decoded] = await Promise.all([import("./hebrew-tts.mjs"),loadAmirAudio()]);
+      if (recorded) {
+        const [start,duration,ipa] = recorded;
+        const [{wavAudio,mouthTrack},decoded] = await Promise.all([import("./hebrew-tts.mjs"),loadVoiceAudio(current ? packName : "amir-he")]);
         if (version !== audioVersion) return;
         const pcm = decoded.getChannelData(0).subarray(Math.round(start * decoded.sampleRate),Math.round((start + duration) * decoded.sampleRate));
         objectAudioUrl = URL.createObjectURL(wavAudio(pcm,decoded.sampleRate));
@@ -309,9 +311,15 @@ if (typeof document !== "undefined") {
       if (version !== audioVersion) return;
       if (animate) {
         avatar.dataset.state = "speaking";
+        let strength = 0;
         const frame = () => {
           if (version !== audioVersion) return;
-          avatar.dataset.mouth = shapeAt ? shapeAt(audio.currentTime / speed) : (audio.currentTime % 0.25 < 0.16 ? "open" : "closed");
+          const moment = audio.currentTime / speed;
+          const shape = shapeAt ? shapeAt(moment) : "open";
+          const target = shape === "closed" ? 0 : (shapeAt?.strengthAt(moment) || 0.8);
+          strength += (target - strength) * 0.45;
+          if (avatar.dataset.mouth !== shape) avatar.dataset.mouth = shape;
+          avatar.style.setProperty("--mouth-strength",strength.toFixed(2));
           motionFrame = requestAnimationFrame(frame);
         };
         frame();
@@ -1278,7 +1286,7 @@ if (typeof document !== "undefined") {
       if (run !== sessionId) return;
       const {candidateReply,reactionFor} = await conversation;
       if (run !== sessionId) return;
-      const aside = candidateReply(answers[index],{...context,language,preview,prompt:questions[index]});
+      const aside = candidateReply(answers[index],{...context,language,preview,interviewer,prompt:questions[index]});
       if (aside) {
         const speech = responseSpeech.get(questions[index]);
         if (speech) {
@@ -1396,7 +1404,12 @@ if (typeof document !== "undefined") {
   form.addEventListener("change",event => {
     if (event.target.name === "interviewer-person" && get("conversation-mode").value === "automatic") {
       void prepareTranscript().catch(() => {});
-      if (event.target.value === "amir") void loadAmirCatalog().then(loadAmirAudio).catch(() => {});
+      void loadVoiceCatalog("conversation-he");
+      void loadVoiceAudio("conversation-he").catch(() => {});
+      if (event.target.value === "amir") {
+        void loadVoiceCatalog("amir-he");
+        void loadVoiceAudio("amir-he").catch(() => {});
+      }
       if (get("interview-language").value === "he") {
         void speech.then(({speechTask}) => speechTask("voice","warmVoice")).catch(() => {});
       }

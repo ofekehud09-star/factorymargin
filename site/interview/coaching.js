@@ -83,7 +83,7 @@ function conversationQuestion({language,history,candidates,limit}) {
         "You mentioned " + number + ". How did you measure that figure, and what was your own contribution?");
       if (!used(question)) return question;
     }
-    const topic = answer.match(/(?:עבדתי על|הובלתי את|ניהלתי את|התמודדתי עם|בניתי|I (?:worked on|managed|built|led|handled))\s+([^.!?,;:<>]{4,52})/iu)?.[1]?.trim();
+    const topic = answer.match(/(?:עבדתי על|עבדתי ב|עובד(?:ת)? ב|הובלתי את|ניהלתי את|התמודדתי עם|ניסיון ב|בניתי|לומד(?:ת)? |I (?:worked on|work in|managed|built|led|handled|have experience in))\s*([^.!?,;:<>]{4,64})/iu)?.[1]?.trim();
     if (topic) {
       const grounded = say("הזכרתם את הנושא ״" + topic + "״. מה השתנה בעקבות מה שעשיתם?",
         "You mentioned “" + topic + "”. What changed after your work?");
@@ -99,6 +99,9 @@ function conversationQuestion({language,history,candidates,limit}) {
     if (kind === "situational") followups.push(say(
       "איזה ממצא היה גורם לכם לשנות את הצעד הראשון שתיארתם?",
       "What finding would make you change the first step you just described?"));
+    const detail = answer.match(/(?:למשל|לדוגמה|האתגר היה|המטרה הייתה|הפרויקט היה|for example|the challenge was|the project was)\s*[:,]?\s+([^.!?,;:<>]{5,64})/iu)?.[1]?.trim();
+    if (detail) followups.unshift(say("ציינתם ״" + detail + "״. איך התמודדתם עם זה בפועל?",
+      "You mentioned “" + detail + "”. How did you handle that in practice?"));
     const next = followups.find(question => !used(question));
     if (next) return next;
   }
