@@ -171,11 +171,13 @@ export function mouthTrack(pcm,sampleRate,ipa) {
     if (/[fv]/u.test(char)) return ["teeth",0.85];
     return ["open",/[aei]/u.test(char) ? 1.45 : 0.85];
   });
-  const active = levels.filter(level => level > gate).length;
+  const audible = levels.map((level,i) => level > gate ||
+    (levels[i - 1] > gate && levels[i + 1] > gate));
+  const active = audible.filter(Boolean).length;
   const weight = phones.reduce((sum,phone) => sum + phone[1],0);
   let elapsed = 0, pointer = 0, boundary = phones[0]?.[1] || 0;
-  const frames = levels.map(level => {
-    if (level <= gate) return "closed";
+  const frames = audible.map(voiced => {
+    if (!voiced) return "closed";
     elapsed++;
     const target = elapsed / Math.max(1,active) * weight;
     while (boundary < target && pointer + 1 < phones.length) boundary += phones[++pointer][1];

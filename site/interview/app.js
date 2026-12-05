@@ -105,12 +105,19 @@ if (typeof document !== "undefined") {
   let neuralAudio = null, objectAudioUrl = "", audioVersion = 0;
   let automatic = false, voiceSession, motionFrame, recordAll = null, savedRecording = null;
   let interviewer = "noa";
-  const conversation = import("./conversation.mjs");
+  const conversation = import("./conversation.mjs?v=20261205-dialogue");
   const speech = import("./speech-client.mjs");
   const reusablePlayer = new Audio();
   let lastLipMotion = -Infinity;
   let amirCatalog;
   let amirAudio;
+  let transcriptWarm;
+
+  function prepareTranscript() {
+    transcriptWarm ??= speech.then(({speechTask}) => speechTask("transcript","warmTranscript"))
+      .catch(error => { transcriptWarm = undefined; throw error; });
+    return transcriptWarm;
+  }
 
   function loadAmirCatalog() {
     amirCatalog ??= fetch("amir-he.json").then(response => {
@@ -330,7 +337,7 @@ if (typeof document !== "undefined") {
   }
 
   function sampleVoice() {
-    interviewer = get("interviewer-person").value;
+    interviewer = form.elements["interviewer-person"].value || "noa";
     const selected = get("interview-language").value;
     const text = selected === "he"
       ? "שלום, נעים להכיר. נתחיל בשאלה קצרה על הניסיון שלכם."
@@ -585,22 +592,23 @@ if (typeof document !== "undefined") {
     motionFrame = requestAnimationFrame(frame);
   }
 
-  function readAloud() {
+  function readAloud(spokenText) {
     if (localCapture || localJob) return;
     stopMedia();
     status.textContent = "";
     const run = sessionId, position = index;
+    const text = typeof spokenText === "string" ? spokenText : questions[index];
     const done = () => {
       if (automatic && run === sessionId && position === index) void captureAnswer();
     };
     if (prefersHebrewVoice(language)) {
-      const questionText = questions[index];
+      const questionText = text;
       const clip = questionText === bank.he[0][0] ? "voice-he-opening.mp3"
         : questionText.startsWith("אם נוח לכם לשתף, מה הוביל לריחוק?") ? "voice-he-family.mp3" : "";
       void playHebrew(questionText,status,true,clip,done);
       return;
     }
-    const utterance = createUtterance(questions[index],language);
+    const utterance = createUtterance(text,language);
     if (!utterance) {
       status.textContent = messages.unsupported;
       done();
@@ -655,7 +663,7 @@ if (typeof document !== "undefined") {
         if (session === voiceSession) useManual(deviceError(null,"mic"));
       },{once:true}));
       voiceSession = session;
-      session.warming = speech.then(({speechTask}) => speechTask("transcript","warmTranscript"))
+      session.warming = prepareTranscript()
         .then(() => { session.transcriberReady = true; },() => {});
     } finally {
       if (voiceSession?.audio !== audio) {
@@ -683,7 +691,7 @@ if (typeof document !== "undefined") {
     const session = voiceSession;
     if (!session || session.capture || !inInterview) return;
     const run = sessionId, position = index;
-    const {endOfTurn,spokenCommand} = await conversation;
+    const {endOfTurn,spokenCommand,trimTurn,turnSilenceMs} = await conversation;
     if (session !== voiceSession || position !== index || session.capture) return;
     try {
       const levels = [];
@@ -735,7 +743,7 @@ if (typeof document !== "undefined") {
           if (rate) {
             const samples = resampleVoice(recording,rate);
             duration = samples.length / 16000;
-            text = duration ? (await model(samples,language)).text.trim() : "";
+            text = duration ? (await model(trimTurn(samples,turnSilenceMs),language)).text.trim() : "";
           } else {
             text = await transcribeLocally(recording,language,undefined,seconds => { duration = seconds; },model);
           }
@@ -748,7 +756,7 @@ if (typeof document !== "undefined") {
             answer.value = text.slice(0,answer.maxLength);
             answers[position] = answer.value;
             const words = answer.value.split(/\s+/).length;
-            const seconds = Math.max(1,duration - ((voiceAt || started) - started) / 1000 - 2.6);
+            const seconds = Math.max(1,duration - ((voiceAt || started) - started + turnSilenceMs) / 1000);
             responseSpeech.set(prompt,{words,seconds});
             spokenWords += words;
             listeningSeconds += seconds;
@@ -1025,6 +1033,7 @@ if (typeof document !== "undefined") {
 
   function renderQuestion() {
     stopMedia();
+    get("conversation-reply").hidden = true;
     question.textContent = questions[index];
     question.lang = language;
     question.dir = language === "he" ? "rtl" : "ltr";
@@ -1036,13 +1045,7 @@ if (typeof document !== "undefined") {
     show("interview");
     question.focus({preventScroll:true});
     if (index === 0) get("interview").scrollIntoView({block:"start",behavior:"instant"});
-    if (automatic && index > 0 && avatar.dataset.reaction !== "neutral") {
-      avatar.dataset.state = "thinking";
-      const run = sessionId, position = index;
-      setTimeout(() => {
-        if (run === sessionId && position === index) readAloud();
-      },320);
-    } else readAloud();
+    readAloud();
   }
 
   function responseFeedback(prompt, response) {
@@ -1184,7 +1187,7 @@ if (typeof document !== "undefined") {
     checkMic?.abort();
     language = get("interview-language").value;
     automatic = get("conversation-mode").value === "automatic";
-    interviewer = get("interviewer-person").value;
+    interviewer = form.elements["interviewer-person"].value || "noa";
     avatar.dataset.person = interviewer;
     avatar.dataset.reaction = "neutral";
     avatar.querySelector("figcaption").textContent = interviewer === "amir"
@@ -1273,6 +1276,31 @@ if (typeof document !== "undefined") {
     try {
       await finishListening();
       if (run !== sessionId) return;
+      const {candidateReply,reactionFor} = await conversation;
+      if (run !== sessionId) return;
+      const aside = candidateReply(answers[index],{...context,language,preview,prompt:questions[index]});
+      if (aside) {
+        const speech = responseSpeech.get(questions[index]);
+        if (speech) {
+          spokenWords -= speech.words;
+          listeningSeconds -= speech.seconds;
+          responseSpeech.delete(questions[index]);
+        }
+        answers[index] = "";
+        answer.value = "";
+        avatar.dataset.reaction = "attentive";
+        if (aside.type === "redirect") {
+          questions[index] = aside.speech;
+          renderQuestion();
+        } else {
+          const reply = get("conversation-reply");
+          reply.textContent = aside.speech;
+          reply.lang = language;
+          reply.hidden = false;
+          readAloud(aside.speech);
+        }
+        return;
+      }
       if (index + 1 < questions.length) {
         index++;
         renderQuestion();
@@ -1286,14 +1314,12 @@ if (typeof document !== "undefined") {
       if (!fallback) { review(); return; }
       let prompt = fallback;
       const nextIsFollowUp = !candidates.includes(fallback);
-      const {reactionFor} = await conversation;
-      if (run !== sessionId) return;
       avatar.dataset.reaction = reactionFor(answers[index],nextIsFollowUp);
       if (generator && nextIsFollowUp && !/ריחוק|led to the distance/.test(fallback)) {
         avatar.dataset.state = "thinking";
         modelStatus.textContent = phrase("מכין שאלת המשך…","Drafting a follow-up…");
         try {
-          prompt = await bounded(modelModule.generateQuestion(generator,options),12000) || fallback;
+          prompt = await bounded(modelModule.generateQuestion(generator,options),4200) || fallback;
         } catch {
           prompt = fallback;
         }
@@ -1367,6 +1393,15 @@ if (typeof document !== "undefined") {
   get("application").addEventListener("change", updateApplication);
   get("interview-language").addEventListener("change",refreshVoices);
   get("sample-voice").addEventListener("click",sampleVoice);
+  form.addEventListener("change",event => {
+    if (event.target.name === "interviewer-person" && get("conversation-mode").value === "automatic") {
+      void prepareTranscript().catch(() => {});
+      if (event.target.value === "amir") void loadAmirCatalog().then(loadAmirAudio).catch(() => {});
+      if (get("interview-language").value === "he") {
+        void speech.then(({speechTask}) => speechTask("voice","warmVoice")).catch(() => {});
+      }
+    }
+  });
   get("check-mic").addEventListener("click",testMicrophone);
   synth?.addEventListener("voiceschanged",refreshVoices);
   refreshVoices();

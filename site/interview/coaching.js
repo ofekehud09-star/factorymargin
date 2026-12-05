@@ -83,6 +83,12 @@ function conversationQuestion({language,history,candidates,limit}) {
         "You mentioned " + number + ". How did you measure that figure, and what was your own contribution?");
       if (!used(question)) return question;
     }
+    const topic = answer.match(/(?:עבדתי על|הובלתי את|ניהלתי את|התמודדתי עם|בניתי|I (?:worked on|managed|built|led|handled))\s+([^.!?,;:<>]{4,52})/iu)?.[1]?.trim();
+    if (topic) {
+      const grounded = say("הזכרתם את הנושא ״" + topic + "״. מה השתנה בעקבות מה שעשיתם?",
+        "You mentioned “" + topic + "”. What changed after your work?");
+      if (!used(grounded)) return grounded;
+    }
     const followups = [];
     if (score.action && !score.outcome) followups.push(say(
       "הבנתי מה עשיתם. מה השתנה בעקבות הפעולה, ואיך ידעתם שהיא הצליחה?",

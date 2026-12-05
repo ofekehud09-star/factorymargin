@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {endOfTurn,lipMovement,reactionFor,spokenCommand} from "../site/interview/conversation.mjs";
+import {candidateReply,endOfTurn,lipMovement,reactionFor,spokenCommand,trimTurn} from "../site/interview/conversation.mjs";
 import {mouthTrack} from "../site/interview/hebrew-tts.mjs";
 import {wordReport} from "../site/interview/word-report.mjs";
 import {resampleVoice} from "../site/interview/local-speech.mjs";
@@ -9,10 +9,10 @@ test("a natural pause preserves a turn while sustained quiet after speech ends i
   const detect = endOfTurn();
   for (let now = 0; now < 10000; now += 100) assert.equal(detect(0.004,now),false);
   for (let now = 10000; now < 10700; now += 100) assert.equal(detect(0.04,now),false);
-  assert.equal(detect(0.003,12000),false);
+  assert.equal(detect(0.003,11800),false);
   assert.equal(detect(0.04,12400),false);
-  assert.equal(detect(0.003,14700),false);
-  assert.equal(detect(0.003,14800),true);
+  assert.equal(detect(0.003,13700),false);
+  assert.equal(detect(0.003,13800),true);
 });
 
 test("recent camera mouth motion briefly delays, but cannot stall, the mic endpoint", () => {
@@ -22,8 +22,18 @@ test("recent camera mouth motion briefly delays, but cannot stall, the mic endpo
   assert.equal(monitor(null,210),-Infinity);
   const detect = endOfTurn();
   [0,100,200,300].forEach(time => detect(0.03,time));
-  assert.equal(detect(0.001,2700,2650),false);
-  assert.equal(detect(0.001,3250,3240),true);
+  assert.equal(detect(0.001,1700,1650),false);
+  assert.equal(detect(0.001,2050,2040),true);
+});
+
+test("The interviewer answers the candidate, repeats the prompt, and changes topic", () => {
+  const context = {language:"he",job:"ניהול ישיבות עם לקוחות",prompt:"מה עשיתם בפרויקט?"};
+  assert.match(candidateReply("מה הדרישות של התפקיד",context).speech,/ניהול ישיבות/);
+  assert.match(candidateReply("מה השכר?",context).speech,/אין לי נתוני שכר/);
+  assert.deepEqual(candidateReply("אפשר לחזור על השאלה?",context),{speech:context.prompt,type:"repeat"});
+  assert.match(candidateReply("אני רוצה לדבר על אוטומציה",context).speech,/אוטומציה/);
+  assert.equal(candidateReply("ניהלתי ישיבות עם לקוחות",context),null);
+  assert.equal(trimTurn(new Float32Array(48000),1400).length,29760);
 });
 
 test("voice commands do not interrupt answers that merely mention an ending", () => {
