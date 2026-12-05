@@ -34,7 +34,7 @@ export function candidateReply(text,{language,role = "",job = "",prompt,preview,
   const opening = clean.split(/[.!?؟]/)[0].trim();
   const reply = speech => ({speech,type:"reply"});
   const casual = clean.replace(/[\p{P}\s]+/gu," ").trim();
-  if (/^(?:(?:היי|הי|שלום|אהלן|הלו) )?(?:מה ?שלומ(?:ך|כם|כן)|מה המצב|מה ?נשמע|איך הולך)(?: היום)?$/u.test(casual) ||
+  if (/^(?:(?:היי|הי|שלום|אהלן|הלו) )?(?:מ(?:ה ?)?שלומ(?:ך|כם|כן)|מ(?:ה ?)?שלום(?: [חכך](?:ה|ם|ן)?)?|מה המצב|מה ?נשמע|איך הולך)(?: היום)?$/u.test(casual) ||
       /^(?:(?:hi|hey|hello) )?(?:how are you|how s it going|what s up)(?: today)?$/u.test(casual))
     return reply(say("שלומי טוב, תודה ששאלתם. נעים להכיר.","I'm doing well, thanks for asking. Nice to meet you."));
   if (/^(?:היי|הי|שלום|אהלן|הלו|בוקר טוב|ערב טוב|hi|hey|hello|good morning|good evening)$/u.test(casual))

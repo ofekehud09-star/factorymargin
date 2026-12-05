@@ -38,7 +38,7 @@ test("The interviewer answers the candidate, repeats the prompt, and changes top
 
 test("A greeting followed by a social question gets a reply with or without ASR punctuation", () => {
   const he = {language:"he",interviewer:"noa",prompt:"ספרו על עצמכם."};
-  for (const text of ["היי, מה שלומך?", "היי מה שלומך", "שלום מהשלומך", "הי מה שלומכם"]) {
+  for (const text of ["היי, מה שלומך?", "היי מה שלומך", "שלום מהשלומך", "הי מה שלומכם", "היי, מה שלום ח?", "היי, משלום, חה?"]) {
     assert.deepEqual(candidateReply(text,he),{
       speech:"שלומי טוב, תודה ששאלתם. נעים להכיר.",type:"reply",
     });
